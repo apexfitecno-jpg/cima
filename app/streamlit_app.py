@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -279,6 +280,8 @@ def _marcas(desde, hasta) -> dict:
     for r in consultas.eventos(uid(), desde, hasta).itertuples():
         icono = {"hecho": "✅", "cancelado": "❌"}.get(r.estado, ICONO_PENDIENTE[r.tipo])
         marcas.setdefault(r.fecha, []).append(icono)
+    for r in consultas.mis_quedadas(uid(), desde, hasta).itertuples():
+        marcas.setdefault(r.fecha, []).append("🤝")
     obj = consultas.objetivos(uid())
     for r in obj.itertuples() if len(obj) else []:
         if r.fecha_limite is not None and desde <= r.fecha_limite <= hasta:
@@ -431,7 +434,7 @@ def pagina_calendario():
 
     desde, hasta = vc.limites_cuadricula(anio, mes)
     st.markdown(vc.html_mes(anio, mes, _marcas(desde, hasta), hoy), unsafe_allow_html=True)
-    st.caption("💪 entreno hecho · 🏋️ entreno planificado · 📌 evento · 🎯 meta · ✅ hecho · ❌ cancelado · 🏁 fecha límite de un objetivo")
+    st.caption("💪 entreno hecho · 🏋️ entreno planificado · 📌 evento · 🎯 meta · ✅ hecho · ❌ cancelado · 🏁 fecha límite de un objetivo · 🤝 quedada")
 
     t1, t2, t3 = st.tabs(["Día", "Añadir evento", "Objetivos"])
     with t1:
@@ -457,6 +460,203 @@ def pagina_calendario():
                         st.rerun()
         st.markdown("**Nuevo objetivo**")
         _form_objetivo()
+
+
+# --------------------------------------------------------------- social
+ZONA = ZoneInfo("Europe/Madrid")
+
+
+def _cuando(ts) -> str:
+    return pd.Timestamp(ts).tz_convert(ZONA).strftime("%d/%m %H:%M") if ts is not None else ""
+
+
+def _muro():
+    pubs = consultas.feed(uid())
+    if not len(pubs):
+        st.info("Aún no hay publicaciones. Publica algo o sigue a otras personas en la pestaña **Personas**.")
+        return
+    for r in pubs.itertuples():
+        with st.container(border=True):
+            st.markdown(f"**{r.autor}** · <span style='color:#888'>{_cuando(r.fecha_hora)}</span>",
+                        unsafe_allow_html=True)
+            if r.texto:
+                st.write(r.texto)
+            if r.foto and (url := archivos.url_temporal(r.foto)):
+                st.image(url, width="stretch")
+            if pd.notna(r.id_sesion):
+                nombre = r.sesion_nombre or "Sesión"
+                with st.expander(f"💪 {nombre} · {r.sesion_fecha:%d/%m/%Y} · {r.sesion_series} series"):
+                    st.dataframe(consultas.series_compartidas(uid(), int(r.id_sesion)), hide_index=True,
+                                 width="stretch", column_config={"ejercicio": "Ejercicio", "numero_serie": "Nº",
+                                                                 "repeticiones": "Reps", "kg": "Kg"})
+            c1, c2 = st.columns([1, 3])
+            corazon = "❤️" if r.me_gusta else "🤍"
+            if c1.button(f"{corazon} {r.me_gustas}", key=f"mg_{r.id_publicacion}"):
+                consultas.me_gusta(uid(), int(r.id_publicacion), not r.me_gusta)
+                st.rerun()
+            if r.mia and c2.checkbox("Borrar", key=f"pub_conf_{r.id_publicacion}"):
+                if c2.button("Borrar definitivamente", key=f"pub_del_{r.id_publicacion}"):
+                    archivos.borrar(consultas.borrar_publicacion(uid(), int(r.id_publicacion)))
+                    aviso("Publicación borrada.")
+                    st.rerun()
+
+
+def _publicar():
+    mias = consultas.historial(uid())
+    opciones = {None: "No compartir ninguna sesión"}
+    for r in mias.head(20).itertuples():
+        opciones[int(r.id_sesion)] = f"{r.fecha:%d/%m/%Y} · {r.nombre_objetivo or 'Sesión'} · {r.series} series"
+    with st.form("form_publicar", clear_on_submit=True):
+        texto = st.text_area("¿Qué quieres contar?", max_chars=1000)
+        foto = st.file_uploader("Foto (opcional)", type=["jpg", "jpeg", "png", "webp"])
+        sesion = st.selectbox("Compartir una sesión (opcional)", list(opciones), format_func=opciones.get)
+        st.caption("Lo que publicas lo ven todos los usuarios de CIMA con sesión iniciada.")
+        if st.form_submit_button("Publicar", type="primary"):
+            if not texto.strip() and not foto:
+                st.error("Escribe algo o añade una foto (si solo quieres compartir la sesión, añade unas palabras).")
+                return
+            ruta = None
+            if foto:
+                try:
+                    ruta = archivos.subir_foto_publicacion(uid(), foto.type, foto.getvalue())
+                except ValueError as e:
+                    st.error(str(e))
+                    return
+                except Exception:  # noqa: BLE001
+                    st.error("No se pudo subir la foto. No se ha publicado nada; inténtalo de nuevo.")
+                    return
+            try:
+                consultas.publicar(uid(), texto.strip() or None, ruta, sesion)
+            except Exception:
+                archivos.borrar(ruta)   # no dejar fotos sueltas si la publicación falla
+                raise
+            aviso("Publicado.")
+            st.rerun()
+
+
+def _personas():
+    texto = st.text_input("Buscar por nombre", placeholder="Escribe un nombre…")
+    gente = consultas.buscar_usuarios(uid(), texto)
+    if not len(gente):
+        st.caption("No hay nadie con ese nombre." if texto else "Todavía no hay más usuarios en CIMA.")
+    for r in gente.itertuples():
+        c1, c2 = st.columns([3, 1])
+        c1.write(f"**{r.nombre}**" + (f" · {r.nivel_experiencia}" if r.nivel_experiencia else ""))
+        if c2.button("Dejar de seguir" if r.lo_sigo else "Seguir", key=f"seg_{r.id_usuario}", width="stretch",
+                     type="secondary" if r.lo_sigo else "primary"):
+            consultas.seguir(uid(), r.id_usuario, not r.lo_sigo)
+            st.rerun()
+
+
+def pagina_comunidad():
+    st.title("Comunidad")
+    seguidores, siguiendo = consultas.contadores_seguimiento(uid())
+    c1, c2 = st.columns(2)
+    c1.metric("Seguidores", seguidores)
+    c2.metric("Siguiendo", siguiendo)
+    t1, t2, t3 = st.tabs(["Muro", "Publicar", "Personas"])
+    with t1:
+        _muro()
+    with t2:
+        _publicar()
+    with t3:
+        _personas()
+
+
+def pagina_quedadas():
+    st.title("Quedadas")
+    hoy = date.today()
+    t1, t2 = st.tabs(["Próximas", "Organizar"])
+    with t1:
+        qs = consultas.quedadas(uid(), hoy)
+        if not len(qs):
+            st.info("No hay quedadas próximas. ¡Organiza una en la pestaña **Organizar**!")
+        for r in qs.itertuples():
+            with st.container(border=True):
+                libres = int(r.plazas) - int(r.ocupadas)
+                st.markdown(f"**{r.fecha:%d/%m/%Y} · {r.hora:%H:%M}** — {r.gimnasio}")
+                detalles = [r.tipo_entreno or "Entreno", f"organiza {r.organizador}",
+                            f"{r.ocupadas}/{r.plazas} plazas"]
+                st.caption(" · ".join(detalles))
+                if r.direccion:
+                    if pd.notna(r.latitud) and pd.notna(r.longitud):
+                        st.markdown(f"📍 [{r.direccion}](https://www.google.com/maps?q={r.latitud},{r.longitud})")
+                    else:
+                        st.caption(f"📍 {r.direccion}")
+                with st.expander("¿Quién va?"):
+                    st.write(", ".join(consultas.participantes(uid(), int(r.id_quedada))) or "Nadie todavía.")
+                voy = r.mi_estado in ("apuntado", "confirmado")
+                if voy:
+                    if st.button("Cancelar mi plaza", key=f"qd_no_{r.id_quedada}"):
+                        consultas.apuntarse(uid(), int(r.id_quedada), False)
+                        aviso("Has dejado libre tu plaza.")
+                        st.rerun()
+                elif libres > 0:
+                    if st.button("Apuntarme", key=f"qd_si_{r.id_quedada}", type="primary"):
+                        try:
+                            consultas.apuntarse(uid(), int(r.id_quedada), True)
+                            aviso(f"Apuntado/a a la quedada del {r.fecha:%d/%m} en {r.gimnasio}.")
+                        except consultas.SinPlazas:
+                            aviso("Justo se ha llenado: ya no quedan plazas.")
+                        st.rerun()
+                else:
+                    st.caption("Completa: no quedan plazas.")
+                if str(r.id_organizador) == str(uid()) and st.checkbox("Borrar esta quedada", key=f"qd_conf_{r.id_quedada}"):
+                    if st.button("Borrar definitivamente", key=f"qd_del_{r.id_quedada}"):
+                        consultas.borrar_quedada(uid(), int(r.id_quedada))
+                        aviso("Quedada borrada.")
+                        st.rerun()
+    with t2:
+        gyms = consultas.gimnasios(uid())
+        if not len(gyms):
+            st.info("Aún no hay gimnasios dados de alta. Un administrador puede añadirlos en **Administración**.")
+            return
+        nombres = dict(zip(gyms["id_gimnasio"], gyms["nombre"]))
+        with st.form("form_quedada", clear_on_submit=True):
+            gym = st.selectbox("Gimnasio", list(nombres), format_func=nombres.get)
+            c1, c2 = st.columns(2)
+            fecha = c1.date_input("Fecha", value=hoy, min_value=hoy, format="DD/MM/YYYY")
+            hora = c2.time_input("Hora", value=None, step=900)
+            tipo = st.text_input("Tipo de entreno (opcional)", placeholder="p. ej. Pierna, Cardio…")
+            plazas = st.number_input("Plazas (contándote a ti)", min_value=2, max_value=50, value=4, step=1)
+            if st.form_submit_button("Crear quedada", type="primary"):
+                if hora is None:
+                    st.error("Indica la hora de la quedada.")
+                else:
+                    consultas.crear_quedada(uid(), int(gym), fecha, hora, tipo.strip() or None, int(plazas))
+                    aviso(f"Quedada creada para el {fecha:%d/%m/%Y} en {nombres[gym]}. Ya estás apuntado/a.")
+                    st.rerun()
+
+
+def pagina_admin():
+    st.title("Administración")
+    st.subheader("Gimnasios")
+    gyms = consultas.gimnasios(uid())
+    if len(gyms):
+        st.dataframe(gyms.drop(columns=["id_gimnasio"]), hide_index=True, width="stretch")
+    opciones = {None: "➕ Nuevo gimnasio", **dict(zip(gyms["id_gimnasio"], gyms["nombre"]))} if len(gyms) \
+        else {None: "➕ Nuevo gimnasio"}
+    elegido = st.selectbox("Añadir o editar", list(opciones), format_func=opciones.get)
+    g = gyms[gyms["id_gimnasio"] == elegido].iloc[0] if elegido is not None else None
+    with st.form("form_gimnasio", clear_on_submit=elegido is None):
+        nombre = st.text_input("Nombre *", value="" if g is None else g["nombre"])
+        direccion = st.text_input("Dirección", value="" if g is None or g["direccion"] is None else g["direccion"])
+        c1, c2 = st.columns(2)
+        lat = c1.number_input("Latitud (opcional)", value=None if g is None or pd.isna(g["latitud"]) else float(g["latitud"]),
+                              min_value=-90.0, max_value=90.0, format="%.6f")
+        lon = c2.number_input("Longitud (opcional)", value=None if g is None or pd.isna(g["longitud"]) else float(g["longitud"]),
+                              min_value=-180.0, max_value=180.0, format="%.6f")
+        horario = st.text_input("Horario", value="" if g is None or g["horario"] is None else g["horario"],
+                                placeholder="p. ej. L-V 7:00-23:00")
+        if st.form_submit_button("Guardar gimnasio", type="primary"):
+            if not nombre.strip():
+                st.error("El nombre es obligatorio.")
+            else:
+                consultas.guardar_gimnasio(uid(), nombre, direccion.strip() or None, lat, lon, horario.strip() or None,
+                                           None if elegido is None else int(elegido))
+                aviso(f"Gimnasio guardado: {nombre.strip()}.")
+                st.rerun()
+    st.caption("Los ejercicios del catálogo se gestionan, de momento, desde Supabase → Table Editor → ejercicio.")
 
 
 def pagina_perfil():
@@ -525,15 +725,22 @@ def main():
     if msg := st.session_state.pop("aviso_pendiente", None):
         st.success(f"✅ {msg}")
 
-    st.navigation([
+    if "es_admin" not in st.session_state:
+        st.session_state.es_admin = consultas.es_admin(uid())
+    paginas = [
         st.Page(pagina_inicio, title="Inicio", icon="🏠", default=True),
         st.Page(pagina_calendario, title="Calendario", icon="🗓️"),
         st.Page(pagina_registrar, title="Registrar sesión", icon="➕"),
         st.Page(pagina_historial, title="Historial", icon="📅"),
         st.Page(pagina_progreso, title="Progreso", icon="📈"),
+        st.Page(pagina_comunidad, title="Comunidad", icon="👥"),
+        st.Page(pagina_quedadas, title="Quedadas", icon="🤝"),
         st.Page(pagina_importar, title="Importar CSV", icon="📥"),
         st.Page(pagina_perfil, title="Mi perfil", icon="👤"),
-    ]).run()
+    ]
+    if st.session_state.es_admin:
+        paginas.append(st.Page(pagina_admin, title="Administración", icon="⚙️"))
+    st.navigation(paginas).run()
 
 
 try:

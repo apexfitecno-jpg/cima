@@ -14,3 +14,9 @@ $PSQL -c "create database cima_test"
 $PSQL -d cima_test -f tests/db/auth_stub.sql
 $PSQL -d cima_test -f db/schema.sql
 $PSQL -d cima_test -f tests/db/test_schema.sql
+# Bloque social en una base limpia (con las políticas del bucket)
+$PSQL -c "create database cima_social"
+$PSQL -d cima_social -f tests/db/auth_stub.sql
+$PSQL -d cima_social -f db/schema.sql
+$PSQL -d cima_social -c "$(sed -n '/-- 3) Fotos de publicaciones/,$p' db/storage.sql)"
+$PSQL -d cima_social -f tests/db/test_social.sql

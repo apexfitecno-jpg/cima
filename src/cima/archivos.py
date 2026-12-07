@@ -29,3 +29,25 @@ def url_temporal(ruta: str | None, segundos: int = 3600) -> str | None:
         return r.get("signedURL") or r.get("signedUrl")
     except Exception:  # noqa: BLE001
         return None
+
+
+def subir_foto_publicacion(uid: str, tipo: str, datos: bytes) -> str:
+    """Las fotos de publicaciones también van a tu carpeta; las ven los usuarios con sesión
+    solo mientras la publicación exista (política del bucket)."""
+    import uuid
+    if tipo not in TIPOS:
+        raise ValueError("Formato no admitido: usa JPG, PNG o WEBP.")
+    if len(datos) > MAX_BYTES:
+        raise ValueError("La foto pesa más de 10 MB.")
+    ruta = f"{uid}/publicaciones/{uuid.uuid4().hex}.{TIPOS[tipo]}"
+    cliente().storage.from_(BUCKET).upload(ruta, datos, {"content-type": tipo})
+    return ruta
+
+
+def borrar(ruta: str | None) -> None:
+    if not ruta:
+        return
+    try:
+        cliente().storage.from_(BUCKET).remove([ruta])
+    except Exception:  # noqa: BLE001 — si falla, queda un archivo huérfano en tu carpeta privada
+        pass

@@ -37,3 +37,13 @@
 7. **Email** está también en la cuenta de Supabase Auth; se copia al crear el perfil.
 8. Valores de nivel de experiencia, dificultad, actividad y estados: listas cerradas
    propuestas (ver `db/schema.sql`), fáciles de ampliar con una migración.
+
+## Privacidad en el bloque social (07/12/2026)
+- Cada usuario lee solo su propia fila de `usuario`. De los demás solo se ve **nombre y nivel**
+  (función `interno.perfiles_publicos()`); nunca email ni fecha de nacimiento.
+- Las fotos de perfil siguen siendo privadas. Las fotos de **publicaciones** las ven los usuarios con
+  sesión mientras la publicación exista.
+- Una sesión **compartida** en una publicación (COMPARTE) se puede ver (no modificar) por los demás.
+- Las publicaciones las ven todos los usuarios con sesión (la app es por invitación); el muro muestra
+  las tuyas y las de quien sigues.
+- Al crear una quedada, el organizador queda apuntado y ocupa una de las plazas.

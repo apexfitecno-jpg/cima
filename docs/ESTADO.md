@@ -32,12 +32,17 @@
       línea "Publicado:" de requirements.txt para forzar un reinicio completo
 - [x] Series planificadas en entrenos: al pulsar Hecho se registran solas como sesión (migración 003,
       aplicada en Supabase; probada en local con RLS y sin duplicados al repetir)
+- [x] Bloque social: Comunidad (muro, publicar con foto y sesión compartida, me gusta, seguir),
+      Quedadas (apuntarse con control de plazas), Administración de gimnasios (solo admin).
+      Migración 004 en Supabase; 34 pruebas de base de datos (17 sociales) superadas en local.
+- [x] Privacidad reforzada: ya nadie puede leer el email ni la fecha de nacimiento de otro usuario
+- [x] El usuario propietario es administrador (tabla app_admin)
 
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
 - [x] Usuario: cerrar sesión y volver a entrar
 - [x] Usuario: probar desde el móvil (se ve bien)
-- [ ] Usuario: probar planificar un entreno con series y marcarlo hecho
+- [ ] Usuario: dar de alta sus gimnasios y probar Comunidad y Quedadas
 - [ ] Opcional: protección de contraseñas filtradas (aviso del asesor de Supabase)
 
 ## Decisiones tomadas

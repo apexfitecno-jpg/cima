@@ -17,3 +17,8 @@ create policy "privado: cambiar lo propio" on storage.objects for update to auth
     using (bucket_id = 'privado' and (storage.foldername(name))[1] = auth.uid()::text);
 create policy "privado: borrar lo propio" on storage.objects for delete to authenticated
     using (bucket_id = 'privado' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- 3) Fotos de publicaciones: visibles para usuarios con sesión (el resto del bucket sigue privado)
+create policy "privado: leer fotos publicadas" on storage.objects for select to authenticated
+    using (bucket_id = 'privado'
+           and exists (select 1 from public.publicacion p where p.foto = storage.objects.name));

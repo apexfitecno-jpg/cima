@@ -123,17 +123,18 @@ def historial(uid, desde=None, hasta=None) -> pd.DataFrame:
                    coalesce(sum(v.repeticiones * v.kg), 0) as volumen_kg,
                    count(*) filter (where v.es_record) as records
             from sesion se left join v_serie v using (id_sesion)
-            where (cast(:d as date) is null or se.fecha >= :d) and (cast(:h as date) is null or se.fecha <= :h)
+            where se.id_usuario = :u
+              and (cast(:d as date) is null or se.fecha >= :d) and (cast(:h as date) is null or se.fecha <= :h)
             group by se.id_sesion order by se.fecha desc, se.hora_inicio desc nulls last"""),
-            {"d": desde, "h": hasta}).mappings().all())
+            {"u": str(uid), "d": desde, "h": hasta}).mappings().all())
 
 
 def series_de_sesion(uid, id_sesion: int) -> pd.DataFrame:
     with solo_lectura(uid) as c:
         return _df(c.execute(text("""
             select ejercicio, numero_serie, repeticiones, kg, rpe, es_record
-            from v_serie where id_sesion = :s order by ejercicio, numero_serie"""),
-            {"s": id_sesion}).mappings().all())
+            from v_serie where id_sesion = :s and id_usuario = :u order by ejercicio, numero_serie"""),
+            {"s": id_sesion, "u": str(uid)}).mappings().all())
 
 
 def progreso_ejercicio(uid, id_ejercicio: int) -> pd.DataFrame:
@@ -141,15 +142,16 @@ def progreso_ejercicio(uid, id_ejercicio: int) -> pd.DataFrame:
         return _df(c.execute(text("""
             select fecha, max(kg) as kg_max, sum(repeticiones * coalesce(kg,0)) as volumen_kg,
                    bool_or(es_record) as record
-            from v_serie where id_ejercicio = :e group by fecha order by fecha"""),
-            {"e": id_ejercicio}).mappings().all())
+            from v_serie where id_ejercicio = :e and id_usuario = :u group by fecha order by fecha"""),
+            {"e": id_ejercicio, "u": str(uid)}).mappings().all())
 
 
 def ejercicios_usados(uid) -> pd.DataFrame:
     with solo_lectura(uid) as c:
         return _df(c.execute(text("""
             select id_ejercicio, ejercicio as nombre, count(*) as series
-            from v_serie group by 1, 2 order by 3 desc""")).mappings().all())
+            from v_serie where id_usuario = :u group by 1, 2 order by 3 desc"""),
+            {"u": str(uid)}).mappings().all())
 
 
 # ---------------------------------------------------------------- calendario: objetivos
@@ -274,5 +276,181 @@ def sesiones_por_dia(uid, desde, hasta) -> pd.DataFrame:
     with solo_lectura(uid) as c:
         return _df(c.execute(text("""
             select fecha, count(*) as sesiones, string_agg(coalesce(nombre_objetivo, 'Sesión'), ', ') as nombres
-            from sesion where fecha between :d and :h group by fecha"""),
-            {"d": desde, "h": hasta}).mappings().all())
+            from sesion where id_usuario = :u and fecha between :d and :h group by fecha"""),
+            {"u": str(uid), "d": desde, "h": hasta}).mappings().all())
+
+
+# ================================================================ social
+def es_admin(uid) -> bool:
+    with solo_lectura(uid) as c:
+        return bool(c.execute(text("select interno.es_admin()")).scalar())
+
+
+def buscar_usuarios(uid, texto: str = "") -> pd.DataFrame:
+    """Perfiles públicos (nombre y nivel; nunca email) y si ya los sigues."""
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select p.id_usuario, p.nombre, p.nivel_experiencia,
+                   exists (select 1 from seguimiento s where s.id_usuario_seguidor = :u
+                           and s.id_usuario_seguido = p.id_usuario) as lo_sigo
+            from interno.perfiles_publicos() p
+            where p.id_usuario <> :u and (:t = '' or p.nombre ilike '%' || :t || '%')
+            order by p.nombre limit 50"""), {"u": str(uid), "t": texto.strip()}).mappings().all())
+
+
+def contadores_seguimiento(uid) -> tuple[int, int]:
+    with solo_lectura(uid) as c:
+        r = c.execute(text("""
+            select (select count(*) from seguimiento where id_usuario_seguido = :u),
+                   (select count(*) from seguimiento where id_usuario_seguidor = :u)"""), {"u": str(uid)}).one()
+        return int(r[0]), int(r[1])
+
+
+def seguir(uid, otro: str, si: bool) -> None:
+    with como_usuario(uid) as c:
+        if si:
+            c.execute(text("""insert into seguimiento (id_usuario_seguidor, id_usuario_seguido) values (:u, :o)
+                              on conflict do nothing"""), {"u": str(uid), "o": str(otro)})
+        else:
+            c.execute(text("delete from seguimiento where id_usuario_seguidor = :u and id_usuario_seguido = :o"),
+                      {"u": str(uid), "o": str(otro)})
+
+
+def feed(uid, limite: int = 30) -> pd.DataFrame:
+    """Tus publicaciones y las de quien sigues, de la más reciente a la más antigua."""
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select pb.id_publicacion, pb.id_usuario, pf.nombre as autor, pb.texto, pb.foto, pb.fecha_hora,
+                   (pb.id_usuario = :u) as mia,
+                   (select count(*) from me_gusta m where m.id_publicacion = pb.id_publicacion) as me_gustas,
+                   exists (select 1 from me_gusta m where m.id_publicacion = pb.id_publicacion
+                           and m.id_usuario = :u) as me_gusta,
+                   ps.id_sesion, se.fecha as sesion_fecha, se.nombre_objetivo as sesion_nombre,
+                   (select count(*) from serie sr where sr.id_sesion = ps.id_sesion) as sesion_series
+            from publicacion pb
+            join interno.perfiles_publicos() pf on pf.id_usuario = pb.id_usuario
+            left join publicacion_sesion ps using (id_publicacion)
+            left join sesion se on se.id_sesion = ps.id_sesion
+            where pb.id_usuario = :u
+               or pb.id_usuario in (select id_usuario_seguido from seguimiento where id_usuario_seguidor = :u)
+            order by pb.fecha_hora desc limit :l"""), {"u": str(uid), "l": limite}).mappings().all())
+
+
+def series_compartidas(uid, id_sesion: int) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select e.nombre as ejercicio, s.numero_serie, s.repeticiones, s.kg
+            from serie s join ejercicio e using (id_ejercicio)
+            where s.id_sesion = :s order by e.nombre, s.numero_serie"""), {"s": id_sesion}).mappings().all())
+
+
+def publicar(uid, texto: str | None, foto: str | None, id_sesion: int | None) -> int:
+    with como_usuario(uid) as c:
+        pid = c.execute(text("""insert into publicacion (id_usuario, texto, foto) values (:u, :t, :f)
+                                returning id_publicacion"""),
+                        {"u": str(uid), "t": texto, "f": foto}).scalar_one()
+        if id_sesion is not None:
+            c.execute(text("insert into publicacion_sesion (id_publicacion, id_sesion) values (:p, :s)"),
+                      {"p": pid, "s": id_sesion})
+        return pid
+
+
+def borrar_publicacion(uid, id_publicacion: int) -> str | None:
+    """Devuelve la ruta de la foto (para borrarla del almacenamiento) o None."""
+    with como_usuario(uid) as c:
+        return c.execute(text("delete from publicacion where id_publicacion = :p returning foto"),
+                         {"p": id_publicacion}).scalar()
+
+
+def me_gusta(uid, id_publicacion: int, si: bool) -> None:
+    with como_usuario(uid) as c:
+        if si:
+            c.execute(text("insert into me_gusta (id_usuario, id_publicacion) values (:u, :p) on conflict do nothing"),
+                      {"u": str(uid), "p": id_publicacion})
+        else:
+            c.execute(text("delete from me_gusta where id_usuario = :u and id_publicacion = :p"),
+                      {"u": str(uid), "p": id_publicacion})
+
+
+# ---------------------------------------------------------------- quedadas y gimnasios
+def gimnasios(uid) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""select id_gimnasio, nombre, direccion, latitud, longitud, horario
+                                     from gimnasio order by nombre""")).mappings().all())
+
+
+def guardar_gimnasio(uid, nombre, direccion, latitud, longitud, horario, id_gimnasio: int | None = None) -> None:
+    p = {"n": nombre.strip(), "d": direccion, "la": latitud, "lo": longitud, "h": horario, "id": id_gimnasio}
+    with como_usuario(uid) as c:
+        if id_gimnasio is None:
+            c.execute(text("""insert into gimnasio (nombre, direccion, latitud, longitud, horario)
+                              values (:n, :d, :la, :lo, :h)"""), p)
+        else:
+            c.execute(text("""update gimnasio set nombre = :n, direccion = :d, latitud = :la, longitud = :lo,
+                              horario = :h where id_gimnasio = :id"""), p)
+
+
+class SinPlazas(Exception):
+    pass
+
+
+def quedadas(uid, desde) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select q.id_quedada, q.fecha, q.hora, q.tipo_entreno, q.plazas, q.id_usuario as id_organizador,
+                   pf.nombre as organizador, g.nombre as gimnasio, g.direccion, g.latitud, g.longitud,
+                   (select count(*) from participacion p where p.id_quedada = q.id_quedada
+                    and p.estado <> 'cancelado') as ocupadas,
+                   (select p.estado from participacion p where p.id_quedada = q.id_quedada
+                    and p.id_usuario = :u) as mi_estado
+            from quedada q join gimnasio g using (id_gimnasio)
+            join interno.perfiles_publicos() pf on pf.id_usuario = q.id_usuario
+            where q.fecha >= :d order by q.fecha, q.hora"""), {"u": str(uid), "d": desde}).mappings().all())
+
+
+def participantes(uid, id_quedada: int) -> list[str]:
+    with solo_lectura(uid) as c:
+        return list(c.execute(text("""
+            select pf.nombre from participacion p join interno.perfiles_publicos() pf using (id_usuario)
+            where p.id_quedada = :q and p.estado <> 'cancelado' order by pf.nombre"""), {"q": id_quedada}).scalars())
+
+
+def crear_quedada(uid, id_gimnasio: int, fecha, hora, tipo: str | None, plazas: int) -> int:
+    """El organizador queda apuntado automáticamente (ocupa una plaza)."""
+    with como_usuario(uid) as c:
+        qid = c.execute(text("""insert into quedada (id_usuario, id_gimnasio, fecha, hora, tipo_entreno, plazas)
+                                values (:u, :g, :f, :h, :t, :p) returning id_quedada"""),
+                        {"u": str(uid), "g": id_gimnasio, "f": fecha, "h": hora, "t": tipo, "p": plazas}).scalar_one()
+        c.execute(text("insert into participacion (id_usuario, id_quedada, estado) values (:u, :q, 'confirmado')"),
+                  {"u": str(uid), "q": qid})
+        return qid
+
+
+def apuntarse(uid, id_quedada: int, si: bool) -> None:
+    try:
+        with como_usuario(uid) as c:
+            if si:
+                c.execute(text("""insert into participacion (id_usuario, id_quedada, estado) values (:u, :q, 'apuntado')
+                                  on conflict (id_usuario, id_quedada) do update set estado = 'apuntado'"""),
+                          {"u": str(uid), "q": id_quedada})
+            else:
+                c.execute(text("update participacion set estado = 'cancelado' where id_usuario = :u and id_quedada = :q"),
+                          {"u": str(uid), "q": id_quedada})
+    except IntegrityError as e:
+        if "plazas libres" in str(e.orig):
+            raise SinPlazas from None
+        raise
+
+
+def borrar_quedada(uid, id_quedada: int) -> None:
+    with como_usuario(uid) as c:
+        c.execute(text("delete from quedada where id_quedada = :q"), {"q": id_quedada})
+
+
+def mis_quedadas(uid, desde, hasta) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select q.fecha, q.hora, g.nombre as gimnasio from participacion p
+            join quedada q using (id_quedada) join gimnasio g using (id_gimnasio)
+            where p.id_usuario = :u and p.estado <> 'cancelado' and q.fecha between :d and :h"""),
+            {"u": str(uid), "d": desde, "h": hasta}).mappings().all())
