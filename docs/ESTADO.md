@@ -24,11 +24,15 @@
 - [x] Desplegado (Python 3.12.16, Streamlit 1.68.0). Corregido fallo del formulario de perfil.
 - [x] Verificado en producción con la cuenta real: inicio de sesión, perfil, foto en bucket privado,
       sesión manual, importación CSV sin duplicados, récords, persistencia tras reinicio
+- [x] Calendario: vista mensual (sesiones hechas, eventos, fechas límite), eventos con estado,
+      objetivos con progreso; agenda de 7 días en Inicio. Pruebas 14/14 + SQL con RLS en local
+- [x] Corrección: los textos vacíos ya no aparecen como "nan"
 
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
 - [x] Usuario: cerrar sesión y volver a entrar
 - [x] Usuario: probar desde el móvil (se ve bien)
+- [ ] Usuario: probar el calendario en la app publicada
 - [ ] Opcional: protección de contraseñas filtradas (aviso del asesor de Supabase)
 
 ## Decisiones tomadas

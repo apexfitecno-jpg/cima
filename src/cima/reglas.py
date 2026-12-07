@@ -68,3 +68,60 @@ def numerar_series(series: list[SerieNueva]) -> list[SerieNueva]:
         cont[s.id_ejercicio] = cont.get(s.id_ejercicio, 0) + 1
         s.numero_serie = cont[s.id_ejercicio]
     return series
+
+
+# ------------------------------------------------------------------ calendario
+TIPOS_EVENTO = {"entreno": "🏋️ Entreno", "evento": "📌 Evento", "meta": "🎯 Meta"}
+ESTADOS_EVENTO = {"pendiente": "⏳ Pendiente", "hecho": "✅ Hecho", "cancelado": "❌ Cancelado"}
+
+
+@dataclass
+class ObjetivoNuevo:
+    descripcion: str
+    valor_meta: float | None = None
+    fecha_limite: date | None = None
+    progreso: float | None = None     # % ; None = aún sin medir
+
+
+@dataclass
+class EventoNuevo:
+    titulo: str
+    tipo: str
+    fecha: date
+    hora: time | None = None
+    estado: str = "pendiente"
+
+
+def errores_objetivo(o: ObjetivoNuevo) -> list[str]:
+    e = []
+    if not o.descripcion or not o.descripcion.strip():
+        e.append("Describe el objetivo (p. ej. «Press banca 100 kg»).")
+    if o.progreso is not None and not (0 <= o.progreso <= 100):
+        e.append("El progreso va de 0 a 100 %.")
+    return e
+
+
+def errores_evento(ev: EventoNuevo) -> list[str]:
+    e = []
+    if not ev.titulo or not ev.titulo.strip():
+        e.append("Ponle un título al evento.")
+    if ev.tipo not in TIPOS_EVENTO:
+        e.append("Elige un tipo: entreno, evento o meta.")
+    if ev.estado not in ESTADOS_EVENTO:
+        e.append("Estado no válido.")
+    return e
+
+
+def estado_objetivo(o_fecha_limite: date | None, progreso: float | None, hoy: date | None = None) -> str:
+    """Texto corto para mostrar cómo va un objetivo."""
+    hoy = hoy or date.today()
+    if progreso is not None and progreso >= 100:
+        return "🏆 Conseguido"
+    if o_fecha_limite is None:
+        return "Sin fecha límite"
+    dias = (o_fecha_limite - hoy).days
+    if dias < 0:
+        return f"⚠️ Venció hace {-dias} días"
+    if dias == 0:
+        return "⏰ Vence hoy"
+    return f"Quedan {dias} días"

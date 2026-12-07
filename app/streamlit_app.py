@@ -11,9 +11,11 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-from cima import archivos, auth, consultas, importar  # noqa: E402
+from cima import archivos, auth, consultas, importar, vista_calendario as vc  # noqa: E402
 from cima.config import ConfiguracionIncompleta  # noqa: E402
-from cima.reglas import SerieNueva, SesionNueva, errores_serie, errores_sesion, numerar_series, vacio  # noqa: E402
+from cima.reglas import (ESTADOS_EVENTO, TIPOS_EVENTO, EventoNuevo, ObjetivoNuevo, SerieNueva,  # noqa: E402
+                         SesionNueva, errores_evento, errores_objetivo, errores_serie, errores_sesion,
+                         estado_objetivo, numerar_series, vacio)
 
 st.set_page_config(page_title="CIMA", page_icon="⛰️", layout="centered")
 
@@ -77,6 +79,15 @@ def pagina_inicio():
                                     "records": "Récords"})
     else:
         st.info("Aún no tienes sesiones este mes. Empieza en **Registrar sesión** o **Importar CSV**.")
+
+    hoy = date.today()
+    proximos = consultas.eventos(uid(), hoy, hoy + timedelta(days=7))
+    proximos = proximos[proximos["estado"] == "pendiente"] if len(proximos) else proximos
+    if len(proximos):
+        st.subheader("Próximos 7 días")
+        for r in proximos.itertuples():
+            cuando = "Hoy" if r.fecha == hoy else f"{r.fecha:%d/%m}"
+            st.write(f"{TIPOS_EVENTO[r.tipo]} · **{cuando}**" + (f" {r.hora:%H:%M}" if r.hora else "") + f" — {r.titulo}")
 
 
 def _plantilla_series(cat: pd.DataFrame) -> pd.DataFrame:
@@ -238,6 +249,145 @@ def pagina_importar():
                    f"Series nuevas: {r.series_nuevas} · ya existentes (omitidas): {r.series_existentes}")
 
 
+# --------------------------------------------------------------- calendario
+def aviso(texto: str) -> None:
+    """Mensaje que sobrevive al st.rerun() y se muestra una vez arriba de la página."""
+    st.session_state.aviso_pendiente = texto
+
+
+ICONO_PENDIENTE = {"entreno": "🏋️", "evento": "📌", "meta": "🎯"}
+
+
+def _marcas(desde, hasta) -> dict:
+    marcas: dict = {}
+    for r in consultas.sesiones_por_dia(uid(), desde, hasta).itertuples():
+        marcas.setdefault(r.fecha, []).append("💪" * min(int(r.sesiones), 3))
+    for r in consultas.eventos(uid(), desde, hasta).itertuples():
+        icono = {"hecho": "✅", "cancelado": "❌"}.get(r.estado, ICONO_PENDIENTE[r.tipo])
+        marcas.setdefault(r.fecha, []).append(icono)
+    obj = consultas.objetivos(uid())
+    for r in obj.itertuples() if len(obj) else []:
+        if r.fecha_limite is not None and desde <= r.fecha_limite <= hasta:
+            marcas.setdefault(r.fecha_limite, []).append("🏁")
+    return marcas
+
+
+def _detalle_dia(dia):
+    st.subheader(f"{dia:%d/%m/%Y}")
+    ses = consultas.historial(uid(), dia, dia)
+    for r in ses.itertuples():
+        st.write(f"💪 **{r.nombre_objetivo or 'Sesión'}** — {r.series} series" + (f" · 🏆 {r.records}" if r.records else ""))
+    evs = consultas.eventos(uid(), dia, dia)
+    for r in evs.itertuples():
+        hora = f"{r.hora:%H:%M} · " if r.hora else ""
+        st.write(f"{TIPOS_EVENTO[r.tipo]} — {hora}**{r.titulo}** · {ESTADOS_EVENTO[r.estado]}")
+        c1, c2, c3 = st.columns(3)
+        if r.estado != "hecho" and c1.button("✅ Hecho", key=f"ev_ok_{r.id_evento}", width="stretch"):
+            consultas.cambiar_estado_evento(uid(), r.id_evento, "hecho")
+            st.rerun()
+        if r.estado != "cancelado" and c2.button("❌ Cancelar", key=f"ev_no_{r.id_evento}", width="stretch"):
+            consultas.cambiar_estado_evento(uid(), r.id_evento, "cancelado")
+            st.rerun()
+        if r.estado != "pendiente" and c3.button("↩️ Pendiente", key=f"ev_pe_{r.id_evento}", width="stretch"):
+            consultas.cambiar_estado_evento(uid(), r.id_evento, "pendiente")
+            st.rerun()
+        if st.checkbox("Quiero borrar este evento", key=f"ev_conf_{r.id_evento}"):
+            if st.button("Borrar definitivamente", key=f"ev_del_{r.id_evento}"):
+                consultas.borrar_evento(uid(), r.id_evento)
+                st.rerun()
+    if not len(ses) and not len(evs):
+        st.caption("Nada este día.")
+
+
+def _form_evento(dia):
+    with st.form("form_evento", clear_on_submit=True):
+        titulo = st.text_input("Título *", placeholder="p. ej. Pierna pesada, Carrera 10K…")
+        c1, c2 = st.columns(2)
+        tipo = c1.selectbox("Tipo", list(TIPOS_EVENTO), format_func=TIPOS_EVENTO.get)
+        fecha = c2.date_input("Fecha", value=dia, format="DD/MM/YYYY")
+        hora = st.time_input("Hora (opcional)", value=None, step=900)
+        if st.form_submit_button("Añadir al calendario", type="primary"):
+            ev = EventoNuevo(titulo, tipo, fecha, hora)
+            if errs := errores_evento(ev):
+                for e in errs:
+                    st.error(e)
+            else:
+                consultas.crear_evento(uid(), ev)
+                aviso(f"Añadido al calendario: {titulo.strip()} ({fecha:%d/%m/%Y}).")
+                st.rerun()
+
+
+def _form_objetivo(o=None):
+    """o = fila existente para editar, o None para crear."""
+    clave = f"form_obj_{o.id_objetivo}" if o is not None else "form_obj_nuevo"
+    with st.form(clave, clear_on_submit=o is None):
+        desc = st.text_input("Objetivo *", value=o.descripcion if o is not None else "",
+                             placeholder="p. ej. Press banca 100 kg")
+        c1, c2 = st.columns(2)
+        meta = c1.number_input("Valor meta (opcional)", value=None if o is None or pd.isna(o.valor_meta) else float(o.valor_meta),
+                               min_value=0.0, step=1.0, placeholder="p. ej. 100")
+        flim = c2.date_input("Fecha límite (opcional)", value=None if o is None else o.fecha_limite,
+                             format="DD/MM/YYYY")
+        prog = st.number_input("Progreso % (vacío = sin medir)", min_value=0.0, max_value=100.0, step=5.0,
+                               value=None if o is None or pd.isna(o.progreso) else float(o.progreso))
+        if st.form_submit_button("Guardar objetivo" if o is None else "Guardar cambios", type="primary"):
+            nuevo = ObjetivoNuevo(desc, meta, flim, prog)
+            if errs := errores_objetivo(nuevo):
+                for e in errs:
+                    st.error(e)
+            else:
+                consultas.guardar_objetivo(uid(), nuevo, None if o is None else int(o.id_objetivo))
+                aviso(f"Objetivo guardado: {desc.strip()}.")
+                st.rerun()
+
+
+def pagina_calendario():
+    st.title("Calendario")
+    hoy = date.today()
+    if "cal_mes" not in st.session_state:
+        st.session_state.cal_mes = (hoy.year, hoy.month)
+    anio, mes = st.session_state.cal_mes
+
+    c1, c2, c3 = st.columns([1, 3, 1])
+    if c1.button("◀", width="stretch"):
+        st.session_state.cal_mes = vc.mes_siguiente(anio, mes, -1)
+        st.rerun()
+    c2.markdown(f"<h3 style='text-align:center;margin:0'>{vc.MESES[mes - 1].capitalize()} {anio}</h3>",
+                unsafe_allow_html=True)
+    if c3.button("▶", width="stretch"):
+        st.session_state.cal_mes = vc.mes_siguiente(anio, mes, 1)
+        st.rerun()
+
+    desde, hasta = vc.limites_cuadricula(anio, mes)
+    st.markdown(vc.html_mes(anio, mes, _marcas(desde, hasta), hoy), unsafe_allow_html=True)
+    st.caption("💪 entreno hecho · 🏋️ entreno planificado · 📌 evento · 🎯 meta · ✅ hecho · ❌ cancelado · 🏁 fecha límite de un objetivo")
+
+    t1, t2, t3 = st.tabs(["Día", "Añadir evento", "Objetivos"])
+    with t1:
+        defecto = hoy if (hoy.year, hoy.month) == (anio, mes) else date(anio, mes, 1)
+        dia = st.date_input("Ver día", value=defecto, format="DD/MM/YYYY", key=f"cal_dia_{anio}_{mes}")
+        _detalle_dia(dia)
+    with t2:
+        _form_evento(dia)
+    with t3:
+        obj = consultas.objetivos(uid())
+        for o in obj.itertuples() if len(obj) else []:
+            extra = f" · meta {o.valor_meta:g}" if pd.notna(o.valor_meta) else ""
+            st.write(f"**{o.descripcion}**{extra} — {estado_objetivo(o.fecha_limite, None if pd.isna(o.progreso) else o.progreso)}")
+            if pd.notna(o.progreso):
+                st.progress(min(float(o.progreso), 100.0) / 100, f"{o.progreso:g} %")
+            else:
+                st.caption("Progreso sin medir")
+            with st.expander("Editar"):
+                _form_objetivo(o)
+                if st.checkbox("Quiero borrar este objetivo", key=f"obj_conf_{o.id_objetivo}"):
+                    if st.button("Borrar definitivamente", key=f"obj_del_{o.id_objetivo}"):
+                        consultas.borrar_objetivo(uid(), int(o.id_objetivo))
+                        st.rerun()
+        st.markdown("**Nuevo objetivo**")
+        _form_objetivo()
+
+
 def pagina_perfil():
     st.title("Mi perfil")
     p = st.session_state.perfil
@@ -301,8 +451,12 @@ def main():
             auth.cerrar_sesion()
             st.rerun()
 
+    if msg := st.session_state.pop("aviso_pendiente", None):
+        st.success(f"✅ {msg}")
+
     st.navigation([
         st.Page(pagina_inicio, title="Inicio", icon="🏠", default=True),
+        st.Page(pagina_calendario, title="Calendario", icon="🗓️"),
         st.Page(pagina_registrar, title="Registrar sesión", icon="➕"),
         st.Page(pagina_historial, title="Historial", icon="📅"),
         st.Page(pagina_progreso, title="Progreso", icon="📈"),

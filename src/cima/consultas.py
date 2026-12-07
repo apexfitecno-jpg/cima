@@ -3,23 +3,16 @@ así que las políticas RLS se aplican siempre. Consultas siempre parametrizadas
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
 
 import pandas as pd
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from .db import como_usuario, solo_lectura
+from .tablas import a_tabla as _df
 from .reglas import SerieNueva, SesionNueva
 
 
-def _df(filas) -> pd.DataFrame:
-    """Tabla para la interfaz: los numéricos de PostgreSQL (Decimal) pasan a float."""
-    df = pd.DataFrame(filas)
-    for col in df.columns:
-        if df[col].map(lambda v: isinstance(v, Decimal)).any():
-            df[col] = pd.to_numeric(df[col].map(lambda v: float(v) if isinstance(v, Decimal) else v))
-    return df
 
 
 # ---------------------------------------------------------------- perfil
@@ -157,3 +150,61 @@ def ejercicios_usados(uid) -> pd.DataFrame:
         return _df(c.execute(text("""
             select id_ejercicio, ejercicio as nombre, count(*) as series
             from v_serie group by 1, 2 order by 3 desc""")).mappings().all())
+
+
+# ---------------------------------------------------------------- calendario: objetivos
+def objetivos(uid) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select id_objetivo, descripcion, valor_meta, fecha_limite, progreso from objetivo
+            order by (coalesce(progreso, 0) >= 100), fecha_limite nulls last, id_objetivo""")).mappings().all())
+
+
+def guardar_objetivo(uid, o, id_objetivo: int | None = None) -> None:
+    p = {"u": str(uid), "d": o.descripcion.strip(), "v": o.valor_meta, "f": o.fecha_limite, "p": o.progreso}
+    with como_usuario(uid) as c:
+        if id_objetivo is None:
+            c.execute(text("""insert into objetivo (id_usuario, descripcion, valor_meta, fecha_limite, progreso)
+                              values (:u, :d, :v, :f, :p)"""), p)
+        else:
+            c.execute(text("""update objetivo set descripcion = :d, valor_meta = :v, fecha_limite = :f, progreso = :p
+                              where id_objetivo = :id"""), {**p, "id": id_objetivo})
+
+
+def borrar_objetivo(uid, id_objetivo: int) -> None:
+    with como_usuario(uid) as c:
+        c.execute(text("delete from objetivo where id_objetivo = :id"), {"id": id_objetivo})
+
+
+# ---------------------------------------------------------------- calendario: eventos
+def eventos(uid, desde, hasta) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select id_evento, titulo, tipo, fecha, hora, estado from evento
+            where fecha between :d and :h order by fecha, hora nulls first, id_evento"""),
+            {"d": desde, "h": hasta}).mappings().all())
+
+
+def crear_evento(uid, ev) -> None:
+    with como_usuario(uid) as c:
+        c.execute(text("""insert into evento (id_usuario, titulo, tipo, fecha, hora, estado)
+                          values (:u, :t, :ti, :f, :h, :e)"""),
+                  {"u": str(uid), "t": ev.titulo.strip(), "ti": ev.tipo, "f": ev.fecha, "h": ev.hora, "e": ev.estado})
+
+
+def cambiar_estado_evento(uid, id_evento: int, estado: str) -> None:
+    with como_usuario(uid) as c:
+        c.execute(text("update evento set estado = :e where id_evento = :id"), {"e": estado, "id": id_evento})
+
+
+def borrar_evento(uid, id_evento: int) -> None:
+    with como_usuario(uid) as c:
+        c.execute(text("delete from evento where id_evento = :id"), {"id": id_evento})
+
+
+def sesiones_por_dia(uid, desde, hasta) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select fecha, count(*) as sesiones, string_agg(coalesce(nombre_objetivo, 'Sesión'), ', ') as nombres
+            from sesion where fecha between :d and :h group by fecha"""),
+            {"d": desde, "h": hasta}).mappings().all())
