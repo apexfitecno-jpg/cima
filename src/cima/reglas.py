@@ -125,3 +125,82 @@ def estado_objetivo(o_fecha_limite: date | None, progreso: float | None, hoy: da
     if dias == 0:
         return "⏰ Vence hoy"
     return f"Quedan {dias} días"
+
+
+# ------------------------------------------------------------------ montaña (del prototipo)
+METROS_POR_KG = 0.1            # cada 10 kg movidos (reps × kg) suman 1 m de altitud
+METROS_CAMPAMENTO = 500
+NIVELES = ["Valle", "Bosque", "Ladera", "Cresta", "Cima"]
+
+
+@dataclass
+class Montana:
+    altitud: float
+    nivel: int
+    nombre_nivel: str
+    progreso: float            # 0-1 hacia el siguiente campamento
+    faltan: float              # metros para el siguiente campamento
+    racha: int                 # días seguidos entrenando (hasta hoy o ayer)
+
+
+def montana(volumen_total_kg: float, dias_entrenados: set[date], hoy: date | None = None) -> Montana:
+    from datetime import timedelta
+    hoy = hoy or date.today()
+    alt = max(0.0, float(volumen_total_kg or 0)) * METROS_POR_KG
+    nivel = int(alt // METROS_CAMPAMENTO) + 1
+    resto = alt % METROS_CAMPAMENTO
+    d = hoy if hoy in dias_entrenados else hoy - timedelta(days=1)
+    racha = 0
+    while d in dias_entrenados:
+        racha += 1
+        d -= timedelta(days=1)
+    return Montana(alt, nivel, NIVELES[min(nivel, len(NIVELES)) - 1], resto / METROS_CAMPAMENTO,
+                   METROS_CAMPAMENTO - resto, racha)
+
+
+# ------------------------------------------------------------------ nutrición (del prototipo)
+ACTIVIDAD = {"sedentario": 1.2, "ligero": 1.375, "moderado": 1.55, "alto": 1.725, "muy alto": 1.9}
+OBJETIVOS = {"perder grasa": -400, "mantener": 0, "ganar músculo": 300}
+
+
+@dataclass
+class PlanCalculado:
+    calorias: int
+    proteinas_g: float
+    carbohidratos_g: float
+    grasas_g: float
+
+
+def errores_evaluacion(edad, sexo, peso_kg, altura_cm, actividad, objetivo) -> list[str]:
+    e = []
+    if edad is None or not (14 <= edad <= 100):
+        e.append("Indica una edad entre 14 y 100 años.")
+    if sexo not in ("hombre", "mujer"):
+        e.append("Indica el sexo (la fórmula lo necesita).")
+    if peso_kg is None or not (30 <= peso_kg <= 300):
+        e.append("Indica un peso entre 30 y 300 kg.")
+    if altura_cm is None or not (120 <= altura_cm <= 230):
+        e.append("Indica una altura entre 120 y 230 cm.")
+    if actividad not in ACTIVIDAD:
+        e.append("Elige un nivel de actividad.")
+    if objetivo not in OBJETIVOS:
+        e.append("Elige un objetivo.")
+    return e
+
+
+def calcular_plan(edad: int, sexo: str, peso_kg: float, altura_cm: float, actividad: str, objetivo: str) -> PlanCalculado:
+    """Fórmula de Mifflin-St Jeor × actividad, ajustada al objetivo (igual que el prototipo).
+    Proteína 2,2 g/kg al perder grasa y 1,8 g/kg si no; grasa 0,9 g/kg; el resto, carbohidratos."""
+    bmr = 10 * peso_kg + 6.25 * altura_cm - 5 * edad + (5 if sexo == "hombre" else -161)
+    kcal = bmr * ACTIVIDAD[actividad] + OBJETIVOS[objetivo]
+    prot = peso_kg * (2.2 if objetivo == "perder grasa" else 1.8)
+    grasa = peso_kg * 0.9
+    carbs = max(0.0, (kcal - prot * 4 - grasa * 9) / 4)
+    return PlanCalculado(round(kcal), round(prot, 1), round(carbs, 1), round(grasa, 1))
+
+
+def edad_en(fecha_nacimiento: date | None, hoy: date | None = None) -> int | None:
+    if fecha_nacimiento is None:
+        return None
+    hoy = hoy or date.today()
+    return hoy.year - fecha_nacimiento.year - ((hoy.month, hoy.day) < (fecha_nacimiento.month, fecha_nacimiento.day))

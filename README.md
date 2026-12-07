@@ -12,6 +12,8 @@ Streamlit + Supabase (PostgreSQL, Auth y Storage) + SQLAlchemy.
 - Importar sesiones desde CSV con vista previa, errores por fila y sin duplicados al reintentar.
 - Calendario: vista mensual, eventos y objetivos; entrenos planificados con series que se registran solas.
 - Comunidad: seguir personas, publicar (texto, foto, sesión compartida) y me gusta.
+- Entreno rápido serie a serie y «la montaña» (altitud, racha y niveles).
+- Salud: evaluación, calorías y macros diarios, registro de comidas.
 - Quedadas en gimnasios con control de plazas. Administración de gimnasios (solo administradores).
 
 ## Estructura
@@ -30,6 +32,8 @@ db/storage.sql            Bucket privado y sus permisos
 db/seed/                  Catálogo inicial de ejercicios
 src/cima/vista_calendario.py  Cuadrícula del mes
 src/cima/tablas.py        Conversión de resultados a tablas
+src/cima/alimentos.py     Alimentos rápidos (valores aproximados)
+.streamlit/config.toml    Colores y tipografías (del prototipo)
 tests/                    Pruebas (python -m pytest; bash tests/db/run.sh)
 ```
 

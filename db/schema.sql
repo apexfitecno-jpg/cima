@@ -468,4 +468,14 @@ create policy serie_compartida_leer on public.serie for select to authenticated
     using (interno.sesion_compartida(id_sesion));
 
 
+-- =====================================================================
+-- Salud (migración 005, integrada aquí para bases nuevas)
+-- =====================================================================
+-- 1) Evaluación: sexo y edad usados en la fórmula de calorías (decisión del usuario, 07/12/2026).
+--    Se guardan en cada evaluación (foto del momento); no se muestran a otros usuarios.
+alter table public.evaluacion
+    add column sexo text check (sexo in ('hombre', 'mujer')),
+    add column edad smallint check (edad between 10 and 100);
+
+
 commit;

@@ -18,7 +18,7 @@
 | | PARTICIPA (m:n + Estado) | `participacion` | la base impide superar las plazas |
 | | GIMNASIO | `gimnasio` | catálogo, solo admin |
 | 4 Tracking IA | EVALUACIÓN (COMPLETA 1:n) | `evaluacion` | |
-| | PLAN NUTRICIONAL (GENERA 1:n) | `plan_nutricional` | |
+| | PLAN NUTRICIONAL (GENERA 1:n) | `plan_nutricional` | se calcula al guardar la evaluación (Mifflin-St Jeor), sin IA |
 | | SUSCRIPCIÓN (CONTRATA 1:n) | `suscripcion` | solo admin la activa |
 | | ANÁLISIS CORPORAL (SOLICITA 1:n) | `analisis_corporal` | fotos en bucket privado |
 | | COMIDA (REGISTRA 1:n) | `comida` | |
@@ -47,3 +47,11 @@
 - Las publicaciones las ven todos los usuarios con sesión (la app es por invitación); el muro muestra
   las tuyas y las de quien sigues.
 - Al crear una quedada, el organizador queda apuntado y ocupa una de las plazas.
+
+## Ideas tomadas del prototipo (07/12/2026)
+- **Montaña**: altitud = volumen total (reps × kg) / 10 m; nivel cada 500 m (Valle, Bosque, Ladera,
+  Cresta, Cima); racha = días seguidos con series hasta hoy o ayer. Se calcula, no se guarda.
+- **Entreno rápido**: cada serie se añade a la sesión «Entreno de hoy» del día (se crea sola y se borra
+  si se queda vacía).
+- No incluido: «Entrenando ahora» y gimnasios por ubicación (fuera del modelo; necesitarían ubicación
+  y estado en vivo). Análisis corporal con IA: pendiente de un servicio de pago.

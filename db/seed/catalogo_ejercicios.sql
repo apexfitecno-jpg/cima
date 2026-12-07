@@ -2,15 +2,30 @@
 -- Se puede ejecutar varias veces: no duplica.
 insert into public.ejercicio (nombre, grupo_muscular, material, nivel_dificultad) values
   ('Press banca',            'Pecho',     'Barra',        'intermedio'),
-  ('Sentadilla',             'Piernas',   'Barra',        'intermedio'),
+  ('Sentadilla',             'Pierna',   'Barra',        'intermedio'),
   ('Peso muerto',            'Espalda',   'Barra',        'avanzado'),
-  ('Press militar',          'Hombros',   'Barra',        'intermedio'),
+  ('Press militar',          'Hombro',   'Barra',        'intermedio'),
   ('Dominadas',              'Espalda',   'Barra fija',   'intermedio'),
   ('Remo con barra',         'Espalda',   'Barra',        'intermedio'),
   ('Fondos en paralelas',    'Pecho',     'Paralelas',    'intermedio'),
-  ('Curl de bíceps',         'Brazos',    'Mancuernas',   'principiante'),
-  ('Extensión de tríceps',   'Brazos',    'Polea',        'principiante'),
-  ('Zancadas',               'Piernas',   'Mancuernas',   'principiante'),
-  ('Hip thrust',             'Glúteos',   'Barra',        'intermedio'),
+  ('Curl de bíceps',         'Brazo',    'Mancuernas',   'principiante'),
+  ('Extensión de tríceps',   'Brazo',    'Polea',        'principiante'),
+  ('Zancadas',               'Pierna',   'Mancuernas',   'principiante'),
+  ('Hip thrust',             'Pierna',   'Barra',        'intermedio'),
   ('Plancha',                'Core',      'Sin material', 'principiante')
+on conflict (nombre) do nothing;
+
+-- Ampliación con los ejercicios del prototipo (07/12/2026)
+insert into public.ejercicio (nombre, grupo_muscular) values
+  ('Press inclinado','Pecho'), ('Aperturas con mancuernas','Pecho'), ('Cruces en polea','Pecho'),
+  ('Jalón al pecho','Espalda'), ('Remo en polea','Espalda'),
+  ('Prensa','Pierna'), ('Peso muerto rumano','Pierna'), ('Curl femoral','Pierna'),
+  ('Extensión de cuádriceps','Pierna'), ('Gemelos de pie','Pierna'),
+  ('Elevaciones laterales','Hombro'), ('Pájaros','Hombro'), ('Face pull','Hombro'), ('Encogimientos','Hombro'),
+  ('Curl con barra','Brazo'), ('Curl martillo','Brazo'), ('Curl predicador','Brazo'), ('Press francés','Brazo'),
+  ('Fondos en banco','Brazo'),
+  ('Plancha lastrada','Core'), ('Crunch en polea','Core'), ('Elevación de piernas','Core'),
+  ('Rueda abdominal','Core'), ('Russian twist','Core'),
+  ('Remo en máquina','Cardio'), ('Cinta de correr','Cardio'), ('Bicicleta','Cardio'),
+  ('Kettlebell swing','Cardio'), ('Burpees','Cardio')
 on conflict (nombre) do nothing;

@@ -3,6 +3,7 @@ así que las políticas RLS se aplican siempre. Consultas siempre parametrizadas
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 
 import pandas as pd
 from sqlalchemy import text
@@ -454,3 +455,128 @@ def mis_quedadas(uid, desde, hasta) -> pd.DataFrame:
             join quedada q using (id_quedada) join gimnasio g using (id_gimnasio)
             where p.id_usuario = :u and p.estado <> 'cancelado' and q.fecha between :d and :h"""),
             {"u": str(uid), "d": desde, "h": hasta}).mappings().all())
+
+
+# ================================================================ entreno rápido (del prototipo)
+NOMBRE_SESION_RAPIDA = "Entreno de hoy"
+
+
+def datos_montana(uid) -> tuple[float, set]:
+    """Volumen total (reps × kg) y días con series, solo del propio usuario."""
+    with solo_lectura(uid) as c:
+        vol = c.execute(text("""select coalesce(sum(s.repeticiones * s.kg), 0) from serie s
+                                join sesion se using (id_sesion) where se.id_usuario = :u"""),
+                        {"u": str(uid)}).scalar()
+        dias = set(c.execute(text("""select distinct se.fecha from sesion se
+                                     where se.id_usuario = :u and exists (select 1 from serie s
+                                     where s.id_sesion = se.id_sesion)"""), {"u": str(uid)}).scalars())
+        return float(vol or 0), dias
+
+
+def ultima_y_record(uid, id_ejercicio: int) -> dict:
+    with solo_lectura(uid) as c:
+        r = c.execute(text("""
+            select (select s.repeticiones from serie s join sesion se using (id_sesion)
+                    where se.id_usuario = :u and s.id_ejercicio = :e
+                    order by se.fecha desc, s.id_serie desc limit 1) as ult_reps,
+                   (select s.kg from serie s join sesion se using (id_sesion)
+                    where se.id_usuario = :u and s.id_ejercicio = :e
+                    order by se.fecha desc, s.id_serie desc limit 1) as ult_kg,
+                   (select max(s.kg) from serie s join sesion se using (id_sesion)
+                    where se.id_usuario = :u and s.id_ejercicio = :e) as record"""),
+            {"u": str(uid), "e": id_ejercicio}).mappings().one()
+        return {k: (float(v) if v is not None and k != "ult_reps" else v) for k, v in r.items()}
+
+
+def registrar_serie_rapida(uid, id_ejercicio: int, reps: int, kg: float | None, rpe: float | None, hoy) -> bool:
+    """Añade una serie a la sesión «Entreno de hoy» (la crea si no existe). Devuelve True si es récord."""
+    with como_usuario(uid) as c:
+        record_previo = c.execute(text("""select max(s.kg) from serie s join sesion se using (id_sesion)
+                                          where se.id_usuario = :u and s.id_ejercicio = :e"""),
+                                  {"u": str(uid), "e": id_ejercicio}).scalar()
+        sid = c.execute(text("""
+            insert into sesion (id_usuario, fecha, hora_inicio, nombre_objetivo)
+            values (:u, :f, null, :n)
+            on conflict on constraint sesion_unica do update set id_usuario = excluded.id_usuario
+            returning id_sesion"""), {"u": str(uid), "f": hoy, "n": NOMBRE_SESION_RAPIDA}).scalar_one()
+        c.execute(text("""
+            insert into serie (id_sesion, id_ejercicio, numero_serie, repeticiones, kg, rpe)
+            values (:s, :e, (select coalesce(max(numero_serie), 0) + 1 from serie
+                             where id_sesion = :s and id_ejercicio = :e), :r, :kg, :rpe)"""),
+                  {"s": sid, "e": id_ejercicio, "r": reps, "kg": kg, "rpe": rpe})
+        return kg is not None and record_previo is not None and kg > float(record_previo)
+
+
+def series_de_hoy(uid, hoy) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select s.id_serie, e.nombre as ejercicio, s.numero_serie, s.repeticiones, s.kg, s.rpe,
+                   se.nombre_objetivo as sesion, (se.nombre_objetivo = :n) as rapida
+            from serie s join sesion se using (id_sesion) join ejercicio e using (id_ejercicio)
+            where se.id_usuario = :u and se.fecha = :f order by s.id_serie"""),
+            {"u": str(uid), "f": hoy, "n": NOMBRE_SESION_RAPIDA}).mappings().all())
+
+
+def borrar_serie(uid, id_serie: int) -> None:
+    """Borra la serie; si la sesión «Entreno de hoy» queda vacía, la borra también."""
+    with como_usuario(uid) as c:
+        sid = c.execute(text("delete from serie where id_serie = :s returning id_sesion"), {"s": id_serie}).scalar()
+        if sid is not None:
+            c.execute(text("""delete from sesion where id_sesion = :s and nombre_objetivo = :n
+                              and not exists (select 1 from serie where id_sesion = :s)"""),
+                      {"s": sid, "n": NOMBRE_SESION_RAPIDA})
+
+
+# ================================================================ salud
+def ultima_evaluacion(uid) -> dict | None:
+    with solo_lectura(uid) as c:
+        r = c.execute(text("""
+            select e.id_evaluacion, e.fecha, e.peso_kg, e.altura_cm, e.nivel_actividad, e.objetivo, e.sexo, e.edad,
+                   p.calorias, p.proteinas_g, p.carbohidratos_g, p.grasas_g
+            from evaluacion e left join lateral (
+                select * from plan_nutricional pn where pn.id_evaluacion = e.id_evaluacion
+                order by pn.id_plan desc limit 1) p on true
+            where e.id_usuario = :u order by e.fecha desc, e.id_evaluacion desc limit 1"""),
+            {"u": str(uid)}).mappings().first()
+        if r is None:
+            return None
+        return {k: (float(v) if isinstance(v, Decimal) else v) for k, v in r.items()}
+
+
+def evolucion_peso(uid) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""select fecha, peso_kg from evaluacion where id_usuario = :u
+                                     and peso_kg is not null order by fecha"""), {"u": str(uid)}).mappings().all())
+
+
+def guardar_evaluacion(uid, hoy, edad, sexo, peso_kg, altura_cm, actividad, objetivo, plan) -> None:
+    """Evaluación + plan nutricional calculado, en una transacción."""
+    with como_usuario(uid) as c:
+        eid = c.execute(text("""
+            insert into evaluacion (id_usuario, fecha, peso_kg, altura_cm, nivel_actividad, objetivo, sexo, edad)
+            values (:u, :f, :p, :a, :ac, :o, :s, :e) returning id_evaluacion"""),
+            {"u": str(uid), "f": hoy, "p": peso_kg, "a": altura_cm, "ac": actividad, "o": objetivo,
+             "s": sexo, "e": edad}).scalar_one()
+        c.execute(text("""insert into plan_nutricional (id_evaluacion, fecha, calorias, proteinas_g, carbohidratos_g, grasas_g)
+                          values (:e, :f, :k, :p, :c, :g)"""),
+                  {"e": eid, "f": hoy, "k": plan.calorias, "p": plan.proteinas_g, "c": plan.carbohidratos_g,
+                   "g": plan.grasas_g})
+
+
+def comidas_del_dia(uid, dia) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""select id_comida, hora, alimento, calorias, proteinas_g, carbohidratos_g, grasas_g
+                                     from comida where id_usuario = :u and fecha = :f order by hora nulls last, id_comida"""),
+                             {"u": str(uid), "f": dia}).mappings().all())
+
+
+def anadir_comida(uid, dia, hora, alimento, kcal, prot, carbs, grasa) -> None:
+    with como_usuario(uid) as c:
+        c.execute(text("""insert into comida (id_usuario, fecha, hora, alimento, calorias, proteinas_g, carbohidratos_g, grasas_g)
+                          values (:u, :f, :h, :a, :k, :p, :c, :g)"""),
+                  {"u": str(uid), "f": dia, "h": hora, "a": alimento, "k": kcal, "p": prot, "c": carbs, "g": grasa})
+
+
+def borrar_comida(uid, id_comida: int) -> None:
+    with como_usuario(uid) as c:
+        c.execute(text("delete from comida where id_comida = :c"), {"c": id_comida})

@@ -48,7 +48,7 @@ exception when insufficient_privilege then raise notice 'OK  nadie se hace admin
 select pg_temp.como('00000000-0000-0000-0000-00000000000c');
 \i db/seed/catalogo_ejercicios.sql
 \i db/seed/catalogo_ejercicios.sql
-select pg_temp.ok((select count(*) from ejercicio) = 12, 'catálogo cargado 2 veces sin duplicar');
+select pg_temp.ok((select count(*) from ejercicio) = 41, 'catálogo (41 ejercicios) cargado 2 veces sin duplicar');
 
 -- ---------- 3. Sesiones y series de Ana ----------
 select pg_temp.como('00000000-0000-0000-0000-00000000000a');

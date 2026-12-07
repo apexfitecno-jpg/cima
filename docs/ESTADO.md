@@ -37,12 +37,18 @@
       Migración 004 en Supabase; 34 pruebas de base de datos (17 sociales) superadas en local.
 - [x] Privacidad reforzada: ya nadie puede leer el email ni la fecha de nacimiento de otro usuario
 - [x] El usuario propietario es administrador (tabla app_admin)
+- [x] Del prototipo: entreno rápido serie a serie con última marca y récord, montaña (altitud, racha,
+      niveles), estilo (azul/dorado, DM Sans y Bricolage Grotesque, modo oscuro), menú en secciones
+      (Agenda, Entreno, Social, Salud, Cuenta), catálogo de 41 ejercicios, Salud (evaluación, plan de
+      calorías y macros, comidas). Migración 005 en Supabase. Pruebas: 19 Python + 34 BD
 
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
 - [x] Usuario: cerrar sesión y volver a entrar
 - [x] Usuario: probar desde el móvil (se ve bien)
 - [ ] Usuario: dar de alta sus gimnasios y probar Comunidad y Quedadas
+- [ ] Usuario: probar Entreno rápido, la montaña y Salud
+- [ ] Pro: análisis corporal con IA (servicio de pago, pedir autorización)
 - [ ] Opcional: protección de contraseñas filtradas (aviso del asesor de Supabase)
 
 ## Decisiones tomadas

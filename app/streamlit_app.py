@@ -13,11 +13,13 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-from cima import archivos, auth, consultas, importar, vista_calendario as vc  # noqa: E402
+from cima import alimentos, archivos, auth, consultas, importar, vista_calendario as vc  # noqa: E402
 from cima.config import ConfiguracionIncompleta  # noqa: E402
 from cima.reglas import (ESTADOS_EVENTO, TIPOS_EVENTO, EventoNuevo, ObjetivoNuevo, SerieNueva,  # noqa: E402
                          SesionNueva, errores_evento, errores_objetivo, errores_serie, errores_sesion,
                          estado_objetivo, numerar_series, vacio)
+from cima.reglas import (ACTIVIDAD, OBJETIVOS, calcular_plan, edad_en, errores_evaluacion,  # noqa: E402
+                         montana, normalizar)
 
 st.set_page_config(page_title="CIMA", page_icon="⛰️", layout="centered")
 
@@ -72,6 +74,10 @@ def pagina_inicio():
     c1.metric("Sesiones (30 días)", len(h))
     c2.metric("Series", int(h["series"].sum()) if len(h) else 0)
     c3.metric("Récords 🏆", int(h["records"].sum()) if len(h) else 0)
+    vol, dias = consultas.datos_montana(uid())
+    m = montana(vol, dias)
+    st.markdown(f"⛰️ **{_miles(m.altitud)} m** de altitud · Nivel {m.nivel} ({m.nombre_nivel}) · "
+                f"racha de {m.racha} " + ("día" if m.racha == 1 else "días"))
     if len(h):
         st.subheader("Últimas sesiones")
         st.dataframe(h[["fecha", "nombre_objetivo", "series", "volumen_kg", "records"]].head(5),
@@ -462,6 +468,238 @@ def pagina_calendario():
         _form_objetivo()
 
 
+# --------------------------------------------------------------- entreno rápido y montaña (prototipo)
+DORADO = "#C98A00"
+
+
+def _svg_montana(p: float) -> str:
+    x, y = 20 + p * 230, 125 - p * 90
+    return ('<svg viewBox="0 0 300 140" role="img" aria-label="Progreso hacia el siguiente campamento" '
+            'style="width:100%;height:auto;max-height:180px">'
+            '<path d="M0 130L50 90 90 105 150 45 200 80 250 30 300 100V140H0z" fill="#1F4FFF" fill-opacity=".12"/>'
+            '<path d="M0 130L50 90 90 105 150 45 200 80 250 30 300 100" fill="none" stroke="#1F4FFF" stroke-width="2"/>'
+            f'<path d="M250 30V12l14 5-14 5" fill="{DORADO}" stroke="{DORADO}"/>'
+            f'<circle cx="{x:.0f}" cy="{y:.0f}" r="6" fill="{DORADO}"/></svg>')
+
+
+def _miles(n: float) -> str:
+    return f"{n:,.0f}".replace(",", ".")
+
+
+def _tarjeta_montana(m) -> None:
+    with st.container(border=True):
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Altitud", f"{_miles(m.altitud)} m")
+        c2.metric("Racha", f"{m.racha} " + ("día" if m.racha == 1 else "días"))
+        c3.metric(f"Nivel {m.nivel}", m.nombre_nivel)
+        st.markdown(_svg_montana(m.progreso), unsafe_allow_html=True)
+        st.progress(m.progreso)
+        st.caption(f"Cada 10 kg movidos suman 1 m. Te faltan {_miles(m.faltan)} m para el próximo campamento.")
+
+
+def pagina_entreno():
+    st.title("Entreno")
+    st.caption("Registra cada serie. Todo cuenta para subir.")
+    hoy = date.today()
+    vol, dias = consultas.datos_montana(uid())
+    _tarjeta_montana(montana(vol, dias, hoy))
+
+    with st.container(border=True):
+        st.subheader("Nueva serie")
+        cat = consultas.catalogo_ejercicios(uid())
+        q = st.text_input("Buscar ejercicio", placeholder=f"Buscar entre {len(cat)} ejercicios",
+                          label_visibility="collapsed")
+        grupos = ["Todos"] + sorted(cat["grupo_muscular"].dropna().unique())
+        grupo = st.pills("Grupo muscular", grupos, default="Todos", label_visibility="collapsed")
+        lista = cat if grupo in (None, "Todos") else cat[cat["grupo_muscular"] == grupo]
+        if q.strip():
+            lista = lista[lista["nombre"].map(normalizar).str.contains(normalizar(q), regex=False)]
+        if not len(lista):
+            st.caption("Sin resultados. Prueba otro nombre.")
+            ej = None
+        else:
+            ej = st.pills("Ejercicio", lista["nombre"].tolist(), key=f"ej_{grupo}_{normalizar(q)}",
+                          label_visibility="collapsed")
+        if not ej:
+            st.caption("Elige un ejercicio para registrar tus repeticiones y kilos.")
+        else:
+            eid = int(cat.loc[cat["nombre"] == ej, "id_ejercicio"].iloc[0])
+            ur = consultas.ultima_y_record(uid(), eid)
+            if ur["ult_reps"] is not None:
+                ult_kg = f"{ur['ult_kg']:g} kg" if ur["ult_kg"] is not None else "peso corporal"
+                rec = f" · Récord: **{ur['record']:g} kg**. Intenta superar tu marca." if ur["record"] else ""
+                st.markdown(f"**{ej}** — Última: {ur['ult_reps']} × {ult_kg}{rec}")
+            else:
+                st.markdown(f"**{ej}** — Primera vez: tu marca de partida.")
+            with st.form("form_serie_rapida", clear_on_submit=False):
+                c1, c2, c3 = st.columns(3)
+                reps = c1.number_input("Repeticiones", min_value=1, max_value=1000, step=1,
+                                       value=int(ur["ult_reps"]) if ur["ult_reps"] is not None else 8)
+                kg = c2.number_input("Peso (kg)", min_value=0.0, max_value=1000.0, step=0.5,
+                                     value=ur["ult_kg"], placeholder="Vacío = corporal")
+                rpe = c3.number_input("RPE (opcional)", min_value=1.0, max_value=10.0, step=0.5, value=None)
+                if st.form_submit_button("Registrar serie", type="primary", width="stretch"):
+                    errs = errores_serie(SerieNueva(eid, 1, int(reps), kg, rpe))
+                    if errs:
+                        for e in errs:
+                            st.error(e)
+                    else:
+                        if consultas.registrar_serie_rapida(uid(), eid, int(reps), kg, rpe, hoy):
+                            aviso(f"¡Nuevo récord en {ej}: {kg:g} kg! 🏆")
+                            st.session_state.globos = True
+                        else:
+                            aviso("Serie registrada. Sigue subiendo ⛰️")
+                        st.rerun()
+
+    with st.container(border=True):
+        st.subheader("Hoy")
+        hoy_df = consultas.series_de_hoy(uid(), hoy)
+        if not len(hoy_df):
+            st.caption("Aún no has registrado series hoy.")
+        for r in hoy_df.itertuples():
+            c1, c2 = st.columns([6, 1])
+            peso = f"{r.kg:g} kg" if pd.notna(r.kg) else "corporal"
+            c1.write(f"{r.ejercicio} · {r.repeticiones} × {peso}" + ("" if r.rapida else f"  _({r.sesion})_"))
+            if c2.button("✕", key=f"del_serie_{r.id_serie}", help="Borrar esta serie"):
+                consultas.borrar_serie(uid(), int(r.id_serie))
+                st.rerun()
+        if len(hoy_df):
+            vol_hoy = (hoy_df["repeticiones"] * hoy_df["kg"].fillna(0)).sum()
+            st.caption(f"Volumen de hoy: **{_miles(vol_hoy)} kg**")
+
+
+# --------------------------------------------------------------- salud (prototipo)
+ETIQUETAS_ACTIVIDAD = {"sedentario": "Sedentaria (sin ejercicio)", "ligero": "Ligera (1-2 días)",
+                       "moderado": "Moderada (3-4 días)", "alto": "Alta (5-6 días)", "muy alto": "Muy alta (a diario, intensa)"}
+
+
+def _form_evaluacion(prev: dict | None) -> None:
+    perfil = st.session_state.perfil
+    edad_def = edad_en(perfil.get("fecha_nacimiento")) or (prev or {}).get("edad")
+    with st.form("form_evaluacion"):
+        st.subheader("Evaluación")
+        st.caption("Con estos datos calculamos tus calorías y macros diarios.")
+        c1, c2 = st.columns(2)
+        edad = c1.number_input("Edad", min_value=14, max_value=100, step=1, value=edad_def, placeholder="Años")
+        sexos = ["hombre", "mujer"]
+        sexo = c2.selectbox("Sexo (para la fórmula)", sexos, format_func=str.capitalize,
+                            index=sexos.index(prev["sexo"]) if prev and prev.get("sexo") in sexos else None,
+                            placeholder="Elige")
+        c3, c4 = st.columns(2)
+        peso = c3.number_input("Peso (kg)", min_value=30.0, max_value=300.0, step=0.1,
+                               value=(prev or {}).get("peso_kg"), placeholder="p. ej. 72,5")
+        altura = c4.number_input("Altura (cm)", min_value=120.0, max_value=230.0, step=1.0,
+                                 value=(prev or {}).get("altura_cm"), placeholder="p. ej. 175")
+        acts = list(ACTIVIDAD)
+        act = st.selectbox("Actividad", acts, format_func=ETIQUETAS_ACTIVIDAD.get,
+                           index=acts.index(prev["nivel_actividad"]) if prev and prev.get("nivel_actividad") in acts else 2)
+        objs = list(OBJETIVOS)
+        obj = st.selectbox("Objetivo", objs, format_func=str.capitalize,
+                           index=objs.index(prev["objetivo"]) if prev and prev.get("objetivo") in objs else None,
+                           placeholder="Elige")
+        if st.form_submit_button("Calcular mi plan", type="primary", width="stretch"):
+            errs = errores_evaluacion(edad, sexo, peso, altura, act, obj)
+            if errs:
+                for e in errs:
+                    st.error(e)
+                return
+            plan = calcular_plan(int(edad), sexo, float(peso), float(altura), act, obj)
+            consultas.guardar_evaluacion(uid(), date.today(), int(edad), sexo, peso, altura, act, obj, plan)
+            st.session_state.pop("repetir_eval", None)
+            aviso(f"Plan calculado: {plan.calorias} kcal al día.")
+            st.rerun()
+
+
+def _barra(etiqueta: str, valor: float, meta: float | None) -> None:
+    if not meta:
+        st.caption(f"{etiqueta}: {_miles(valor)}")
+        return
+    st.progress(min(1.0, valor / meta), f"{etiqueta}: {_miles(valor)} / {_miles(meta)}")
+
+
+def pagina_salud():
+    st.title("Salud")
+    st.caption("Nutrición y cuerpo con datos tuyos.")
+    ev = consultas.ultima_evaluacion(uid())
+    if ev is None or st.session_state.get("repetir_eval"):
+        _form_evaluacion(ev)
+        if ev is not None and st.button("Cancelar"):
+            st.session_state.pop("repetir_eval", None)
+            st.rerun()
+        return
+
+    with st.container(border=True):
+        st.subheader("Tu objetivo diario")
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("kcal", _miles(ev["calorias"] or 0))
+        c2.metric("Proteína", f"{_miles(ev['proteinas_g'] or 0)} g")
+        c3.metric("Carbos", f"{_miles(ev['carbohidratos_g'] or 0)} g")
+        c4.metric("Grasas", f"{_miles(ev['grasas_g'] or 0)} g")
+        st.caption(f"Evaluación del {ev['fecha']:%d/%m/%Y}: {ev['objetivo']}. Cálculo orientativo (fórmula de "
+                   "Mifflin-St Jeor); no sustituye el consejo de un profesional de la salud.")
+        if st.button("Repetir evaluación"):
+            st.session_state.repetir_eval = True
+            st.rerun()
+        pesos = consultas.evolucion_peso(uid())
+        if len(pesos) > 1:
+            st.line_chart(pesos.set_index("fecha")["peso_kg"], height=160)
+
+    hoy = date.today()
+    with st.container(border=True):
+        st.subheader("Comidas de hoy")
+        com = consultas.comidas_del_dia(uid(), hoy)
+        tot = {k: float(com[k].fillna(0).sum()) if len(com) else 0.0
+               for k in ("calorias", "proteinas_g", "carbohidratos_g", "grasas_g")}
+        _barra("Calorías", tot["calorias"], ev["calorias"])
+        _barra("Proteína (g)", tot["proteinas_g"], ev["proteinas_g"])
+        _barra("Carbohidratos (g)", tot["carbohidratos_g"], ev["carbohidratos_g"])
+        _barra("Grasas (g)", tot["grasas_g"], ev["grasas_g"])
+        if ev["proteinas_g"] and tot["proteinas_g"] < ev["proteinas_g"] * 0.5:
+            consejo = "Vas corto de proteína. Prueba pollo, huevos o un batido."
+        elif ev["calorias"] and tot["calorias"] > ev["calorias"]:
+            consejo = "Has superado tu objetivo calórico de hoy."
+        else:
+            consejo = "Vas bien. Reparte el resto de macros en tus próximas comidas."
+        st.markdown(f"**Consejo:** {consejo}")
+
+        st.caption("Añadir con un toque (valores aproximados por ración):")
+        cols = st.columns(2)
+        for i, (nombre, k, pr, ch, gr) in enumerate(alimentos.RAPIDOS):
+            if cols[i % 2].button(f"+ {nombre}", key=f"food_{i}", width="stretch"):
+                consultas.anadir_comida(uid(), hoy, datetime.now(ZONA).time().replace(second=0, microsecond=0),
+                                        nombre, k, pr, ch, gr)
+                st.rerun()
+        with st.expander("Otro alimento"):
+            with st.form("form_comida", clear_on_submit=True):
+                nombre = st.text_input("Alimento *")
+                c1, c2, c3, c4 = st.columns(4)
+                k = c1.number_input("kcal", min_value=0, step=10, value=None)
+                pr = c2.number_input("Prot. g", min_value=0.0, step=1.0, value=None)
+                ch = c3.number_input("Carb. g", min_value=0.0, step=1.0, value=None)
+                gr = c4.number_input("Grasa g", min_value=0.0, step=1.0, value=None)
+                if st.form_submit_button("Añadir"):
+                    if not nombre.strip():
+                        st.error("Escribe el alimento.")
+                    else:
+                        consultas.anadir_comida(uid(), hoy, datetime.now(ZONA).time().replace(second=0, microsecond=0),
+                                                nombre.strip(), k, pr, ch, gr)
+                        st.rerun()
+        for r in com.itertuples() if len(com) else []:
+            c1, c2 = st.columns([6, 1])
+            kcal = f"{_miles(r.calorias)} kcal" if pd.notna(r.calorias) else "kcal sin indicar"
+            c1.write(f"{r.alimento} · {kcal}")
+            if c2.button("✕", key=f"del_com_{r.id_comida}", help="Quitar"):
+                consultas.borrar_comida(uid(), int(r.id_comida))
+                st.rerun()
+
+    with st.container(border=True):
+        st.markdown(f"### Análisis corporal <span style='background:{DORADO};color:#fff;border-radius:6px;"
+                    "padding:1px 8px;font-size:.8rem'>PRO</span>", unsafe_allow_html=True)
+        st.write("Seguimiento con fotos, evolución y análisis de tu físico con IA.")
+        st.caption("Próximamente. Necesita un servicio de IA de pago: no se activará nada sin tu autorización.")
+
+
+
 # --------------------------------------------------------------- social
 ZONA = ZoneInfo("Europe/Madrid")
 
@@ -723,23 +961,27 @@ def main():
             st.rerun()
 
     if msg := st.session_state.pop("aviso_pendiente", None):
-        st.success(f"✅ {msg}")
+        st.success(msg)
+    if st.session_state.pop("globos", False):
+        st.balloons()
 
     if "es_admin" not in st.session_state:
         st.session_state.es_admin = consultas.es_admin(uid())
-    paginas = [
-        st.Page(pagina_inicio, title="Inicio", icon="🏠", default=True),
-        st.Page(pagina_calendario, title="Calendario", icon="🗓️"),
-        st.Page(pagina_registrar, title="Registrar sesión", icon="➕"),
-        st.Page(pagina_historial, title="Historial", icon="📅"),
-        st.Page(pagina_progreso, title="Progreso", icon="📈"),
-        st.Page(pagina_comunidad, title="Comunidad", icon="👥"),
-        st.Page(pagina_quedadas, title="Quedadas", icon="🤝"),
-        st.Page(pagina_importar, title="Importar CSV", icon="📥"),
-        st.Page(pagina_perfil, title="Mi perfil", icon="👤"),
-    ]
+    paginas = {
+        "Agenda": [st.Page(pagina_inicio, title="Inicio", icon="🏠", default=True),
+                   st.Page(pagina_calendario, title="Calendario", icon="🗓️")],
+        "Entreno": [st.Page(pagina_entreno, title="Entreno", icon="🏋️"),
+                    st.Page(pagina_registrar, title="Sesión completa", icon="➕"),
+                    st.Page(pagina_historial, title="Historial", icon="📅"),
+                    st.Page(pagina_progreso, title="Progreso", icon="📈"),
+                    st.Page(pagina_importar, title="Importar CSV", icon="📥")],
+        "Social": [st.Page(pagina_comunidad, title="Comunidad", icon="👥"),
+                   st.Page(pagina_quedadas, title="Quedadas", icon="🤝")],
+        "Salud": [st.Page(pagina_salud, title="Nutrición y cuerpo", icon="💙")],
+        "Cuenta": [st.Page(pagina_perfil, title="Mi perfil", icon="👤")],
+    }
     if st.session_state.es_admin:
-        paginas.append(st.Page(pagina_admin, title="Administración", icon="⚙️"))
+        paginas["Cuenta"].append(st.Page(pagina_admin, title="Administración", icon="⚙️"))
     st.navigation(paginas).run()
 
 
