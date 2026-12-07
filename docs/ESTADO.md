@@ -27,8 +27,8 @@
 
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
-- [ ] Usuario: cerrar sesión y volver a entrar
-- [ ] Usuario: probar desde el móvil
+- [x] Usuario: cerrar sesión y volver a entrar
+- [x] Usuario: probar desde el móvil (se ve bien)
 - [ ] Opcional: protección de contraseñas filtradas (aviso del asesor de Supabase)
 
 ## Decisiones tomadas
