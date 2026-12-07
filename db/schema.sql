@@ -19,11 +19,15 @@ begin;
 -- 0. Administradores (sin políticas de escritura: solo se gestiona desde
 --    el panel de Supabase, así nadie puede hacerse admin a sí mismo)
 -- ---------------------------------------------------------------------
+-- Funciones auxiliares fuera del esquema que expone la API
+create schema if not exists interno;
+grant usage on schema interno to authenticated;
+
 create table public.app_admin (
     id_usuario uuid primary key references auth.users (id) on delete cascade
 );
 
-create or replace function public.es_admin() returns boolean
+create or replace function interno.es_admin() returns boolean
     language sql stable security definer set search_path = public
 as $$ select exists (select 1 from public.app_admin where id_usuario = auth.uid()) $$;
 
@@ -180,7 +184,7 @@ create table public.participacion (
 );
 
 -- Regla: no superar las plazas de la quedada
-create or replace function public.comprobar_plazas() returns trigger
+create or replace function interno.comprobar_plazas() returns trigger
     language plpgsql security definer set search_path = public
 as $$
 declare ocupadas int; maximo int;
@@ -199,7 +203,7 @@ end $$;
 
 create trigger trg_participacion_plazas
     before insert or update of estado on public.participacion
-    for each row execute function public.comprobar_plazas();
+    for each row execute function interno.comprobar_plazas();
 
 -- =====================================================================
 -- 4 · TRACKING CON IA (Pro)
@@ -327,9 +331,9 @@ end $$;
 
 -- Suscripción: el usuario la consulta; solo un administrador la da de alta o modifica
 create policy suscripcion_leer on public.suscripcion for select to authenticated
-    using (id_usuario = auth.uid() or public.es_admin());
+    using (id_usuario = auth.uid() or interno.es_admin());
 create policy suscripcion_admin on public.suscripcion for all to authenticated
-    using (public.es_admin()) with check (public.es_admin());
+    using (interno.es_admin()) with check (interno.es_admin());
 
 -- Series y planes: heredan el dueño de la sesión / evaluación
 create policy serie_propia on public.serie for all to authenticated
@@ -346,14 +350,14 @@ begin
   foreach t in array array['ejercicio','logro','gimnasio']
   loop
     execute format('create policy %1$s_leer on public.%1$I for select to authenticated using (true)', t);
-    execute format('create policy %1$s_admin on public.%1$I for all to authenticated using (public.es_admin()) with check (public.es_admin())', t);
+    execute format('create policy %1$s_admin on public.%1$I for all to authenticated using (interno.es_admin()) with check (interno.es_admin())', t);
   end loop;
 end $$;
 
 -- Logros conseguidos: visibles para todos; los asigna un administrador
 create policy usuario_logro_leer  on public.usuario_logro for select to authenticated using (true);
 create policy usuario_logro_admin on public.usuario_logro for all to authenticated
-    using (public.es_admin()) with check (public.es_admin());
+    using (interno.es_admin()) with check (interno.es_admin());
 
 -- Seguir: visible para todos; cada uno gestiona a quién sigue
 create policy seguimiento_leer on public.seguimiento for select to authenticated using (true);
@@ -390,5 +394,9 @@ revoke all on public.app_admin from authenticated;
 grant select on public.v_serie to authenticated;
 -- Los visitantes sin sesión (anon) no tienen acceso a ninguna tabla
 revoke all on all tables in schema public from anon;
+revoke all on function interno.es_admin() from public, anon;
+grant execute on function interno.es_admin() to authenticated;
+revoke all on function interno.comprobar_plazas() from public, anon, authenticated;
+comment on table public.app_admin is 'Sin políticas a propósito: solo se gestiona desde el panel de Supabase.';
 
 commit;

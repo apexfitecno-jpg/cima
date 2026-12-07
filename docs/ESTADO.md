@@ -5,7 +5,7 @@
 |---|---|
 | Local (espacio de trabajo de Claude) | Estructura, esquema SQL, pruebas, configuración |
 | GitHub | Pendiente: conectar GitHub en claude.ai |
-| Supabase | Pendiente: crear proyecto |
+| Supabase | Esquema, seguridad, bucket privado y catálogo aplicados (proyecto `docaizryljmipfhxaear`, eu-west-1) |
 | Internet (Streamlit Cloud) | Pendiente |
 
 ## Completado
@@ -18,9 +18,10 @@
 - [x] Configuración: `.gitignore`, `.streamlit/secrets.toml.example`, `requirements.txt`
 - [x] Capa de conexión `src/cima/db.py` (RLS aplicado a cada operación)
 
+- [x] Supabase: 21 tablas con RLS, 33 políticas, bucket `privado`, 12 ejercicios; asesor de seguridad sin avisos (solo un INFO intencionado)
+
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
-- [ ] Crear proyecto Supabase y aplicar `schema.sql` + `storage.sql` + catálogo
 - [ ] Repositorio en GitHub y primer push
 - [ ] Interfaz V1 en Streamlit (inicio de sesión, perfil, registrar sesión, historial, importar CSV)
 - [ ] Despliegue en Streamlit Community Cloud y verificación
