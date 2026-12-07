@@ -27,15 +27,18 @@
 - [x] Calendario: vista mensual (sesiones hechas, eventos, fechas límite), eventos con estado,
       objetivos con progreso; agenda de 7 días en Inicio. Pruebas 14/14 + SQL con RLS en local
 - [x] Corrección: los textos vacíos ya no aparecen como "nan"
+- [x] Calendario verificado en producción (Inicio sin errores; vista mensual con 💪 los días 1 y 7)
+- [x] Corregido: Streamlit Cloud no recargaba src/ al publicar. Regla: cada publicación cambia la
+      línea "Publicado:" de requirements.txt para forzar un reinicio completo
 
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
 - [x] Usuario: cerrar sesión y volver a entrar
 - [x] Usuario: probar desde el móvil (se ve bien)
-- [ ] Usuario: probar el calendario en la app publicada
 - [ ] Opcional: protección de contraseñas filtradas (aviso del asesor de Supabase)
 
 ## Decisiones tomadas
+- Publicar = push a main + actualizar la línea "Publicado:" de requirements.txt.
 - Python 3.12 en Streamlit Cloud (se elige en *Advanced settings*; runtime.txt no se respeta).
 - Conexión por *Session pooler* de Supabase (IPv4, puerto 5432).
 - Autenticación con Supabase Auth (no se construye un sistema propio).
