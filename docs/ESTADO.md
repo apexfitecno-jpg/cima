@@ -19,11 +19,13 @@
 - [x] Capa de conexión `src/cima/db.py` (RLS aplicado a cada operación)
 
 - [x] Supabase: 21 tablas con RLS, 33 políticas, bucket `privado`, 12 ejercicios; asesor de seguridad sin avisos (solo un INFO intencionado)
+- [x] Interfaz V1: login, perfil+foto, registrar sesión, historial, progreso, importar CSV
+- [x] Pruebas Python de importación y reglas: 9/9; consultas SQL de la app probadas con RLS en PostgreSQL local
+- [ ] La interfaz aún NO se ha ejecutado (Streamlit no instalable aquí): se verifica al desplegar
 
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
 - [ ] Repositorio en GitHub y primer push
-- [ ] Interfaz V1 en Streamlit (inicio de sesión, perfil, registrar sesión, historial, importar CSV)
 - [ ] Despliegue en Streamlit Community Cloud y verificación
 
 ## Decisiones tomadas
@@ -35,7 +37,6 @@
 - "Récord (sí/no)" se calcula (vista `v_serie`), no se guarda.
 - Administradores en la tabla `app_admin`, gestionable solo desde el panel de Supabase.
 
-## Decisiones pendientes
-- ¿Quién puede registrarse? (abierto / solo invitados)
-- Alcance de la V1
-- Funciones Pro con IA y cobro de suscripción
+- Por defecto (sin respuesta del usuario): registro solo por invitación; V1 = entrenamiento;
+  funciones Pro con IA y cobro fuera de la V1.
+- Permisos: cada usuario edita solo sus datos; catálogo y suscripciones solo admin.

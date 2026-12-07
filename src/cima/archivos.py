@@ -1,0 +1,31 @@
+"""Fotos en el bucket PRIVADO de Supabase Storage (nunca en el disco del servidor).
+Se suben con la sesión del usuario, así que las políticas del bucket impiden
+leer o escribir en la carpeta de otra persona."""
+from __future__ import annotations
+
+from .auth import cliente
+
+BUCKET = "privado"
+TIPOS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+MAX_BYTES = 10 * 1024 * 1024
+
+
+def subir_foto_perfil(uid: str, nombre: str, tipo: str, datos: bytes) -> str:
+    if tipo not in TIPOS:
+        raise ValueError("Formato no admitido: usa JPG, PNG o WEBP.")
+    if len(datos) > MAX_BYTES:
+        raise ValueError("La foto pesa más de 10 MB.")
+    ruta = f"{uid}/perfil/foto.{TIPOS[tipo]}"
+    cliente().storage.from_(BUCKET).upload(ruta, datos, {"content-type": tipo, "upsert": "true"})
+    return ruta
+
+
+def url_temporal(ruta: str | None, segundos: int = 3600) -> str | None:
+    """Enlace firmado que caduca: la foto nunca es pública."""
+    if not ruta:
+        return None
+    try:
+        r = cliente().storage.from_(BUCKET).create_signed_url(ruta, segundos)
+        return r.get("signedURL") or r.get("signedUrl")
+    except Exception:  # noqa: BLE001
+        return None

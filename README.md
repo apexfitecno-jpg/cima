@@ -1,0 +1,41 @@
+# ⛰️ CIMA
+
+App web para medir tus entrenos y mejorar hasta llegar a la cima.
+Streamlit + Supabase (PostgreSQL, Auth y Storage) + SQLAlchemy.
+
+## Qué hace la versión 1
+- Inicio de sesión con cuentas creadas por el administrador (registro por invitación).
+- Perfil con foto (bucket privado de Supabase).
+- Registrar sesiones con sus series (opción de copiar la última sesión).
+- Historial con detalle por sesión y récords calculados automáticamente.
+- Progreso por ejercicio (filtro por grupo muscular, gráfica de kg máximos).
+- Importar sesiones desde CSV con vista previa, errores por fila y sin duplicados al reintentar.
+
+## Estructura
+```
+app/streamlit_app.py      Interfaz (archivo de entrada)
+src/cima/config.py        Lectura de secretos
+src/cima/db.py            Conexión; cada operación con los permisos del usuario (RLS)
+src/cima/auth.py          Supabase Auth
+src/cima/consultas.py     Lecturas y escrituras (parametrizadas, en transacción)
+src/cima/reglas.py        Reglas de negocio
+src/cima/importar.py      Lectura y validación de CSV
+src/cima/archivos.py      Fotos en Storage
+db/schema.sql             Crear una base nueva
+db/migrations/            Cambios sobre bases existentes
+db/storage.sql            Bucket privado y sus permisos
+db/seed/                  Catálogo inicial de ejercicios
+tests/                    Pruebas (python -m pytest; bash tests/db/run.sh)
+```
+
+## Configuración
+Copia `.streamlit/secrets.toml.example` como `.streamlit/secrets.toml` y rellénalo
+(ese archivo nunca se sube a GitHub). En Streamlit Community Cloud se pega el mismo
+contenido en **Settings → Secrets**. Python **3.12**.
+
+## Administración
+- Crear una cuenta: Supabase → Authentication → Users → **Add user → Create new user**
+  (marca *Auto Confirm User*). La persona cambia la contraseña en *Mi perfil*.
+- Hacer administrador a alguien: Supabase → SQL Editor →
+  `insert into app_admin select id from auth.users where email = 'correo@ejemplo.com';`
+- Añadir ejercicios al catálogo: Supabase → Table Editor → `ejercicio`.
