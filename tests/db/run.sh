@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Crea una base PostgreSQL local DESECHABLE, aplica el esquema y ejecuta las pruebas.
+# No toca Supabase ni ninguna base real.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+PGBIN=${PGBIN:-/usr/lib/postgresql/16/bin}
+TMP=$(mktemp -d)
+trap '$PGBIN/pg_ctl -D "$TMP/data" stop -m fast >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
+RUNAS=""; [ "$(id -u)" = 0 ] && { chown -R postgres "$TMP"; RUNAS="runuser -u postgres --"; }
+$RUNAS $PGBIN/initdb -D "$TMP/data" -A trust -U postgres >/dev/null
+$RUNAS $PGBIN/pg_ctl -D "$TMP/data" -o "-k $TMP -p 55432 -c listen_addresses=''" -l "$TMP/log" start -w >/dev/null
+PSQL="psql -X -t -h $TMP -p 55432 -U postgres -v ON_ERROR_STOP=1 -q"
+$PSQL -c "create database cima_test"
+$PSQL -d cima_test -f tests/db/auth_stub.sql
+$PSQL -d cima_test -f db/schema.sql
+$PSQL -d cima_test -f tests/db/test_schema.sql

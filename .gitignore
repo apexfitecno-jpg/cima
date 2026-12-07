@@ -1,0 +1,33 @@
+# Secretos y credenciales (NUNCA al repositorio)
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+
+# Copias de seguridad y volcados de base de datos
+backups/
+*.dump
+*.backup
+*.sql.gz
+db/private/
+
+# Datos reales y documentos privados
+data/
+private/
+uploads/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

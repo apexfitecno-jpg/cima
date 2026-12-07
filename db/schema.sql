@@ -1,0 +1,394 @@
+-- =====================================================================
+--  CIMA · Script de creación de una base NUEVA (Supabase / PostgreSQL 15+)
+--  Corresponde al modelo entidad-correspondencia "Modelo E-R v1".
+--  No usar sobre una base existente con datos: para eso están las migraciones
+--  de db/migrations/.
+--
+--  Convenciones:
+--   * Nombres sin tildes ni espacios (id_sesion, no Id_sesión).
+--   * Una columna NULL significa "dato desconocido"; nunca se rellena con
+--     valores inventados.
+--   * usuario.id_usuario es el mismo UUID que auth.users (cuenta de Supabase Auth).
+--   * Fotos y vídeos: se guarda la RUTA dentro del bucket privado "privado",
+--     nunca el archivo en la base.
+-- =====================================================================
+
+begin;
+
+-- ---------------------------------------------------------------------
+-- 0. Administradores (sin políticas de escritura: solo se gestiona desde
+--    el panel de Supabase, así nadie puede hacerse admin a sí mismo)
+-- ---------------------------------------------------------------------
+create table public.app_admin (
+    id_usuario uuid primary key references auth.users (id) on delete cascade
+);
+
+create or replace function public.es_admin() returns boolean
+    language sql stable security definer set search_path = public
+as $$ select exists (select 1 from public.app_admin where id_usuario = auth.uid()) $$;
+
+-- ---------------------------------------------------------------------
+-- USUARIO
+-- ---------------------------------------------------------------------
+create table public.usuario (
+    id_usuario          uuid primary key references auth.users (id) on delete cascade,
+    nombre              text not null check (length(trim(nombre)) > 0),
+    email               text not null unique,
+    fecha_nacimiento    date check (fecha_nacimiento > date '1900-01-01'),
+    foto                text,                       -- ruta en Storage
+    nivel_experiencia   text check (nivel_experiencia in ('principiante','intermedio','avanzado')),
+    creado_en           timestamptz not null default now()
+);
+
+-- =====================================================================
+-- 1 · CALENDARIO
+-- =====================================================================
+create table public.objetivo (
+    id_objetivo   bigint generated always as identity primary key,
+    id_usuario    uuid not null references public.usuario on delete cascade,
+    descripcion   text not null check (length(trim(descripcion)) > 0),
+    valor_meta    numeric(10,2),
+    fecha_limite  date,
+    progreso      numeric(5,2) check (progreso between 0 and 100)   -- % ; NULL = sin medir
+);
+
+create table public.evento (
+    id_evento   bigint generated always as identity primary key,
+    id_usuario  uuid not null references public.usuario on delete cascade,
+    titulo      text not null check (length(trim(titulo)) > 0),
+    tipo        text not null check (tipo in ('entreno','evento','meta')),
+    fecha       date not null,
+    hora        time,
+    estado      text not null default 'pendiente'
+                check (estado in ('pendiente','hecho','cancelado'))
+);
+
+-- =====================================================================
+-- 2 · ENTRENAMIENTO
+-- =====================================================================
+create table public.ejercicio (
+    id_ejercicio        bigint generated always as identity primary key,
+    nombre              text not null unique check (length(trim(nombre)) > 0),
+    grupo_muscular      text,
+    material            text,
+    nivel_dificultad    text check (nivel_dificultad in ('principiante','intermedio','avanzado')),
+    video_demostrativo  text                                -- URL pública o ruta en Storage
+);
+
+create table public.sesion (
+    id_sesion        bigint generated always as identity primary key,
+    id_usuario       uuid not null references public.usuario on delete cascade,
+    fecha            date not null,
+    hora_inicio      time,
+    duracion_min     integer check (duracion_min > 0 and duracion_min <= 24*60),
+    nombre_objetivo  text,
+    notas            text,
+    -- Evita duplicar una sesión al reintentar una importación
+    constraint sesion_unica unique nulls not distinct (id_usuario, fecha, hora_inicio, nombre_objetivo)
+);
+
+create table public.serie (
+    id_serie      bigint generated always as identity primary key,
+    id_sesion     bigint not null references public.sesion on delete cascade,
+    id_ejercicio  bigint not null references public.ejercicio on delete restrict,
+    numero_serie  smallint not null check (numero_serie > 0),
+    repeticiones  smallint not null check (repeticiones >= 0),
+    kg            numeric(6,2) check (kg >= 0),           -- NULL = peso corporal / desconocido
+    rpe           numeric(3,1) check (rpe between 1 and 10),
+    constraint serie_unica unique (id_sesion, id_ejercicio, numero_serie)
+);
+-- "Récord (sí/no)" del modelo NO se guarda: se calcula en la vista v_serie
+-- para que nunca quede desactualizado si se corrige o borra una serie.
+
+create table public.logro (
+    id_logro     bigint generated always as identity primary key,
+    nombre       text not null unique,
+    descripcion  text,
+    condicion    text,          -- descripción legible; la evaluación automática llegará más adelante
+    icono        text
+);
+
+-- CONSIGUE (m:n)
+create table public.usuario_logro (
+    id_usuario   uuid   not null references public.usuario on delete cascade,
+    id_logro     bigint not null references public.logro on delete cascade,
+    conseguido_en timestamptz not null default now(),
+    primary key (id_usuario, id_logro)
+);
+
+-- SIGUE (m:n reflexiva)
+create table public.seguimiento (
+    id_usuario_seguidor uuid not null references public.usuario on delete cascade,
+    id_usuario_seguido  uuid not null references public.usuario on delete cascade,
+    desde               timestamptz not null default now(),
+    primary key (id_usuario_seguidor, id_usuario_seguido),
+    check (id_usuario_seguidor <> id_usuario_seguido)
+);
+
+-- =====================================================================
+-- 3 · SOCIAL
+-- =====================================================================
+create table public.publicacion (
+    id_publicacion  bigint generated always as identity primary key,
+    id_usuario      uuid not null references public.usuario on delete cascade,
+    texto           text,
+    foto            text,
+    fecha_hora      timestamptz not null default now(),
+    check (texto is not null or foto is not null)
+);
+
+-- COMPARTE (sesión 1 : n publicación, en tabla propia según el modelo)
+create table public.publicacion_sesion (
+    id_publicacion bigint primary key references public.publicacion on delete cascade,
+    id_sesion      bigint not null references public.sesion on delete cascade
+);
+
+-- ME GUSTA (m:n)
+create table public.me_gusta (
+    id_usuario     uuid   not null references public.usuario on delete cascade,
+    id_publicacion bigint not null references public.publicacion on delete cascade,
+    primary key (id_usuario, id_publicacion)
+);
+
+create table public.gimnasio (
+    id_gimnasio  bigint generated always as identity primary key,
+    nombre       text not null,
+    direccion    text,
+    latitud      numeric(9,6) check (latitud between -90 and 90),
+    longitud     numeric(9,6) check (longitud between -180 and 180),
+    horario      text,
+    unique (nombre, direccion)
+);
+
+create table public.quedada (
+    id_quedada    bigint generated always as identity primary key,
+    id_usuario    uuid   not null references public.usuario on delete cascade,  -- organizador
+    id_gimnasio   bigint not null references public.gimnasio on delete restrict,
+    fecha         date   not null,
+    hora          time   not null,
+    tipo_entreno  text,
+    plazas        smallint not null check (plazas > 0)
+);
+
+-- PARTICIPA (m:n con atributo Estado)
+create table public.participacion (
+    id_usuario  uuid   not null references public.usuario on delete cascade,
+    id_quedada  bigint not null references public.quedada on delete cascade,
+    estado      text not null default 'apuntado'
+                check (estado in ('apuntado','confirmado','cancelado')),
+    primary key (id_usuario, id_quedada)
+);
+
+-- Regla: no superar las plazas de la quedada
+create or replace function public.comprobar_plazas() returns trigger
+    language plpgsql security definer set search_path = public
+as $$
+declare ocupadas int; maximo int;
+begin
+    if new.estado = 'cancelado' then return new; end if;
+    select plazas into maximo from quedada where id_quedada = new.id_quedada for update;
+    select count(*) into ocupadas from participacion
+     where id_quedada = new.id_quedada and estado <> 'cancelado'
+       and id_usuario <> new.id_usuario;
+    if ocupadas >= maximo then
+        raise exception 'La quedada % no tiene plazas libres (%/%).', new.id_quedada, ocupadas, maximo
+            using errcode = 'check_violation';
+    end if;
+    return new;
+end $$;
+
+create trigger trg_participacion_plazas
+    before insert or update of estado on public.participacion
+    for each row execute function public.comprobar_plazas();
+
+-- =====================================================================
+-- 4 · TRACKING CON IA (Pro)
+-- =====================================================================
+create table public.suscripcion (
+    id_suscripcion bigint generated always as identity primary key,
+    id_usuario     uuid not null references public.usuario on delete cascade,
+    plan           text not null default 'pro' check (plan in ('pro')),
+    fecha_inicio   date not null,
+    fecha_fin      date,
+    precio         numeric(8,2) check (precio >= 0),
+    estado         text not null default 'activa' check (estado in ('activa','cancelada','caducada')),
+    check (fecha_fin is null or fecha_fin >= fecha_inicio)
+);
+
+create table public.evaluacion (
+    id_evaluacion    bigint generated always as identity primary key,
+    id_usuario       uuid not null references public.usuario on delete cascade,
+    fecha            date not null default current_date,
+    peso_kg          numeric(5,2) check (peso_kg > 0 and peso_kg < 500),
+    altura_cm        numeric(5,1) check (altura_cm > 0 and altura_cm < 300),
+    nivel_actividad  text check (nivel_actividad in ('sedentario','ligero','moderado','alto','muy alto')),
+    objetivo         text
+);
+
+create table public.plan_nutricional (
+    id_plan         bigint generated always as identity primary key,
+    id_evaluacion   bigint not null references public.evaluacion on delete cascade,
+    fecha           date not null default current_date,
+    calorias        integer check (calorias >= 0),
+    proteinas_g     numeric(6,1) check (proteinas_g >= 0),
+    carbohidratos_g numeric(6,1) check (carbohidratos_g >= 0),
+    grasas_g        numeric(6,1) check (grasas_g >= 0)
+);
+
+create table public.analisis_corporal (
+    id_analisis          bigint generated always as identity primary key,
+    id_usuario           uuid not null references public.usuario on delete cascade,
+    fecha                date not null default current_date,
+    foto_frontal         text,
+    foto_lateral         text,
+    grasa_estimada_pct   numeric(4,1) check (grasa_estimada_pct between 0 and 80),
+    medidas              jsonb,          -- p. ej. {"cintura_cm": 82, "pecho_cm": 100}
+    comentario_ia        text
+);
+
+create table public.comida (
+    id_comida       bigint generated always as identity primary key,
+    id_usuario      uuid not null references public.usuario on delete cascade,
+    fecha           date not null,
+    hora            time,
+    alimento        text not null,
+    calorias        integer check (calorias >= 0),
+    proteinas_g     numeric(6,1) check (proteinas_g >= 0),
+    carbohidratos_g numeric(6,1) check (carbohidratos_g >= 0),
+    grasas_g        numeric(6,1) check (grasas_g >= 0)
+);
+
+-- ---------------------------------------------------------------------
+-- Índices para las claves foráneas más consultadas
+-- ---------------------------------------------------------------------
+create index on public.objetivo (id_usuario);
+create index on public.evento (id_usuario, fecha);
+create index on public.sesion (id_usuario, fecha);
+create index on public.serie (id_ejercicio);
+create index on public.publicacion (id_usuario, fecha_hora desc);
+create index on public.publicacion_sesion (id_sesion);
+create index on public.quedada (id_gimnasio, fecha);
+create index on public.participacion (id_quedada);
+create index on public.evaluacion (id_usuario, fecha);
+create index on public.plan_nutricional (id_evaluacion);
+create index on public.comida (id_usuario, fecha);
+create index on public.analisis_corporal (id_usuario, fecha);
+create index on public.suscripcion (id_usuario);
+
+-- ---------------------------------------------------------------------
+-- Vista: series con récord calculado (mayor kg del usuario en ese ejercicio
+-- hasta esa sesión inclusive). security_invoker => respeta RLS.
+-- ---------------------------------------------------------------------
+create view public.v_serie with (security_invoker = true) as
+select s.*, se.id_usuario, se.fecha, e.nombre as ejercicio,
+       (s.kg is not null and not exists (
+            select 1 from public.serie s2 join public.sesion se2 using (id_sesion)
+             where se2.id_usuario = se.id_usuario and s2.id_ejercicio = s.id_ejercicio
+               and s2.kg >= s.kg
+               and (se2.fecha, coalesce(se2.hora_inicio, time '00:00'), s2.id_sesion, s2.numero_serie)
+                 < (se.fecha, coalesce(se.hora_inicio, time '00:00'), s.id_sesion, s.numero_serie))
+       ) as es_record
+from public.serie s
+join public.sesion se using (id_sesion)
+join public.ejercicio e using (id_ejercicio);
+
+-- =====================================================================
+-- SEGURIDAD: Row Level Security (los permisos se comprueban EN EL SERVIDOR)
+-- =====================================================================
+do $$
+declare t text;
+begin
+  foreach t in array array['app_admin','usuario','objetivo','evento','ejercicio','sesion','serie',
+     'logro','usuario_logro','seguimiento','publicacion','publicacion_sesion','me_gusta',
+     'gimnasio','quedada','participacion','suscripcion','evaluacion','plan_nutricional',
+     'analisis_corporal','comida']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+  end loop;
+end $$;
+
+-- Perfiles: cualquiera con sesión ve nombre/foto (necesario para lo social);
+-- cada uno solo crea y edita el suyo.
+create policy usuario_leer   on public.usuario for select to authenticated using (true);
+create policy usuario_crear  on public.usuario for insert to authenticated with check (id_usuario = auth.uid());
+create policy usuario_editar on public.usuario for update to authenticated
+    using (id_usuario = auth.uid()) with check (id_usuario = auth.uid());
+
+-- Tablas privadas "del propio usuario": solo su dueño las ve y modifica
+do $$
+declare t text;
+begin
+  foreach t in array array['objetivo','evento','sesion','evaluacion','analisis_corporal','comida']
+  loop
+    execute format($p$create policy %1$s_propio on public.%1$I for all to authenticated
+                     using (id_usuario = auth.uid()) with check (id_usuario = auth.uid())$p$, t);
+  end loop;
+end $$;
+
+-- Suscripción: el usuario la consulta; solo un administrador la da de alta o modifica
+create policy suscripcion_leer on public.suscripcion for select to authenticated
+    using (id_usuario = auth.uid() or public.es_admin());
+create policy suscripcion_admin on public.suscripcion for all to authenticated
+    using (public.es_admin()) with check (public.es_admin());
+
+-- Series y planes: heredan el dueño de la sesión / evaluación
+create policy serie_propia on public.serie for all to authenticated
+    using (exists (select 1 from public.sesion s where s.id_sesion = serie.id_sesion and s.id_usuario = auth.uid()))
+    with check (exists (select 1 from public.sesion s where s.id_sesion = serie.id_sesion and s.id_usuario = auth.uid()));
+create policy plan_propio on public.plan_nutricional for all to authenticated
+    using (exists (select 1 from public.evaluacion e where e.id_evaluacion = plan_nutricional.id_evaluacion and e.id_usuario = auth.uid()))
+    with check (exists (select 1 from public.evaluacion e where e.id_evaluacion = plan_nutricional.id_evaluacion and e.id_usuario = auth.uid()));
+
+-- Catálogos (ejercicios, logros, gimnasios): todos leen, solo administradores escriben
+do $$
+declare t text;
+begin
+  foreach t in array array['ejercicio','logro','gimnasio']
+  loop
+    execute format('create policy %1$s_leer on public.%1$I for select to authenticated using (true)', t);
+    execute format('create policy %1$s_admin on public.%1$I for all to authenticated using (public.es_admin()) with check (public.es_admin())', t);
+  end loop;
+end $$;
+
+-- Logros conseguidos: visibles para todos; los asigna un administrador
+create policy usuario_logro_leer  on public.usuario_logro for select to authenticated using (true);
+create policy usuario_logro_admin on public.usuario_logro for all to authenticated
+    using (public.es_admin()) with check (public.es_admin());
+
+-- Seguir: visible para todos; cada uno gestiona a quién sigue
+create policy seguimiento_leer on public.seguimiento for select to authenticated using (true);
+create policy seguimiento_propio on public.seguimiento for all to authenticated
+    using (id_usuario_seguidor = auth.uid()) with check (id_usuario_seguidor = auth.uid());
+
+-- Publicaciones: visibles para usuarios con sesión; cada uno gestiona las suyas
+create policy publicacion_leer on public.publicacion for select to authenticated using (true);
+create policy publicacion_propia on public.publicacion for all to authenticated
+    using (id_usuario = auth.uid()) with check (id_usuario = auth.uid());
+create policy pub_sesion_leer on public.publicacion_sesion for select to authenticated using (true);
+create policy pub_sesion_propia on public.publicacion_sesion for all to authenticated
+    using (exists (select 1 from public.publicacion p where p.id_publicacion = publicacion_sesion.id_publicacion and p.id_usuario = auth.uid()))
+    with check (
+        exists (select 1 from public.publicacion p where p.id_publicacion = publicacion_sesion.id_publicacion and p.id_usuario = auth.uid())
+        and exists (select 1 from public.sesion s where s.id_sesion = publicacion_sesion.id_sesion and s.id_usuario = auth.uid()));
+create policy me_gusta_leer on public.me_gusta for select to authenticated using (true);
+create policy me_gusta_propio on public.me_gusta for all to authenticated
+    using (id_usuario = auth.uid()) with check (id_usuario = auth.uid());
+
+-- Quedadas: visibles para todos; las gestiona su organizador
+create policy quedada_leer on public.quedada for select to authenticated using (true);
+create policy quedada_propia on public.quedada for all to authenticated
+    using (id_usuario = auth.uid()) with check (id_usuario = auth.uid());
+create policy participacion_leer on public.participacion for select to authenticated using (true);
+create policy participacion_propia on public.participacion for all to authenticated
+    using (id_usuario = auth.uid()) with check (id_usuario = auth.uid());
+
+-- Permisos de tabla para el rol "authenticated" (RLS filtra las filas)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+revoke all on public.app_admin from authenticated;
+grant select on public.v_serie to authenticated;
+-- Los visitantes sin sesión (anon) no tienen acceso a ninguna tabla
+revoke all on all tables in schema public from anon;
+
+commit;

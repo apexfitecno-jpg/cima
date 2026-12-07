@@ -1,0 +1,36 @@
+# Modelo de datos: del diagrama E-R a las tablas
+
+| Bloque | Entidad / relación del diagrama | Tabla | Notas |
+|---|---|---|---|
+| — | USUARIO | `usuario` | `id_usuario` = UUID de Supabase Auth |
+| 1 Calendario | OBJETIVO (FIJA 1:n) | `objetivo` | `progreso` en %, NULL = sin medir |
+| | EVENTO (AGENDA 1:n) | `evento` | tipo: entreno / evento / meta |
+| 2 Entrenamiento | SESIÓN (REALIZA 1:n) | `sesion` | única por usuario+fecha+hora+nombre (evita duplicados al importar) |
+| | SERIE (CONTIENE 1:n, SE USA EN n:1) | `serie` | única por sesión+ejercicio+nº de serie |
+| | EJERCICIO | `ejercicio` | catálogo, solo admin |
+| | LOGRO / CONSIGUE (m:n) | `logro`, `usuario_logro` | asignación por admin en V1 |
+| | SIGUE (m:n reflexiva) | `seguimiento` | no puedes seguirte a ti mismo |
+| 3 Social | PUBLICACIÓN (PUBLICA 1:n) | `publicacion` | texto o foto obligatorio |
+| | COMPARTE (sesión 1:n publicación) | `publicacion_sesion` | solo tus propias sesiones |
+| | ME GUSTA (m:n) | `me_gusta` | |
+| | QUEDADA (ORGANIZA 1:n, SE CELEBRA EN n:1) | `quedada` | |
+| | PARTICIPA (m:n + Estado) | `participacion` | la base impide superar las plazas |
+| | GIMNASIO | `gimnasio` | catálogo, solo admin |
+| 4 Tracking IA | EVALUACIÓN (COMPLETA 1:n) | `evaluacion` | |
+| | PLAN NUTRICIONAL (GENERA 1:n) | `plan_nutricional` | |
+| | SUSCRIPCIÓN (CONTRATA 1:n) | `suscripcion` | solo admin la activa |
+| | ANÁLISIS CORPORAL (SOLICITA 1:n) | `analisis_corporal` | fotos en bucket privado |
+| | COMIDA (REGISTRA 1:n) | `comida` | |
+
+## Ambigüedades detectadas y cómo se han resuelto
+1. **Récord (sí/no)** depende de las demás series: se calcula para que no quede desfasado.
+2. **Progreso** de un objetivo no está ligado a ningún ejercicio ni medida: no se puede
+   calcular solo; se guarda a mano.
+3. **Condición** de un logro es texto libre: no se evalúa automáticamente todavía.
+4. **COMPARTE** es 1:n pero el diagrama le da tabla propia: se mantiene, con una sesión
+   por publicación como máximo.
+5. **Plazas** de una quedada frente a **Estado** de participación: las canceladas no cuentan.
+6. **EVENTO tipo "entreno"** y **SESIÓN** no están enlazados (planificado frente a hecho).
+7. **Email** está también en la cuenta de Supabase Auth; se copia al crear el perfil.
+8. Valores de nivel de experiencia, dificultad, actividad y estados: listas cerradas
+   propuestas (ver `db/schema.sql`), fáciles de ampliar con una migración.
