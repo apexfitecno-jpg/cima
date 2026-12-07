@@ -1,4 +1,4 @@
-# ⛰️ CIMA
+# ⛰️ ApexFit
 
 App web para medir tus entrenos y mejorar hasta llegar a la cima.
 Streamlit + Supabase (PostgreSQL, Auth y Storage) + SQLAlchemy.
@@ -16,7 +16,7 @@ Streamlit + Supabase (PostgreSQL, Auth y Storage) + SQLAlchemy.
 - Salud: evaluación, calorías y macros diarios, registro de comidas.
 - Logros que se desbloquean solos.
 - Quedadas en gimnasios con control de plazas.
-- CIMA Pro: suscripción con Stripe que activa cada usuario y análisis corporal con IA. Administración de gimnasios (solo administradores).
+- ApexFit Pro: suscripción con Stripe que activa cada usuario y análisis corporal con IA. Administración de gimnasios (solo administradores).
 
 ## Estructura
 ```

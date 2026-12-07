@@ -1,4 +1,4 @@
-"""CIMA · App web para medir tus entrenos. Archivo de entrada para Streamlit."""
+"""ApexFit · App web para medir tus entrenos. Archivo de entrada para Streamlit."""
 from __future__ import annotations
 
 import sys
@@ -23,7 +23,8 @@ from cima.reglas import (ESTADOS_EVENTO, TIPOS_EVENTO, EventoNuevo, ObjetivoNuev
 from cima.reglas import (ACTIVIDAD, OBJETIVOS, calcular_plan, edad_en, errores_evaluacion,  # noqa: E402
                          montana, normalizar)
 
-st.set_page_config(page_title="CIMA", page_icon="⛰️", layout="centered")
+NOMBRE_APP = "ApexFit"   # nombre visible de la app (cámbialo solo aquí)
+st.set_page_config(page_title=NOMBRE_APP, page_icon="⛰️", layout="centered")
 
 NIVELES = ["principiante", "intermedio", "avanzado"]
 
@@ -34,7 +35,7 @@ def uid() -> str:
 
 # =============================================================== acceso
 def pantalla_login():
-    st.title("⛰️ CIMA")
+    st.title(f"⛰️ {NOMBRE_APP}")
     st.caption("Mide tus entrenos y mejora hasta llegar a la cima.")
     with st.form("form_login"):
         email = st.text_input("Email", autocomplete="email")
@@ -706,13 +707,13 @@ def pagina_salud():
         st.markdown(f"### Análisis corporal <span style='background:{DORADO};color:#fff;border-radius:6px;"
                     "padding:1px 8px;font-size:.8rem'>PRO</span>", unsafe_allow_html=True)
         st.write("Seguimiento con fotos, evolución y análisis de tu físico con IA.")
-        st.page_link(PAGINA_PRO, label="Ir a CIMA Pro", icon="⭐")
+        st.page_link(PAGINA_PRO, label=f"Ir a {NOMBRE_APP} Pro", icon="⭐")
 
 
 # --------------------------------------------------------------- modo Pro
 def _bloque_suscribirse():
     enlace = opcional("STRIPE_PAYMENT_LINK")
-    st.markdown("**CIMA Pro · 9,99 €/mes**")
+    st.markdown(f"**{NOMBRE_APP} Pro · 9,99 €/mes**")
     st.write("Análisis corporal con IA a partir de tus fotos, con seguimiento de tu evolución. "
              "El resto de la app sigue siendo gratis.")
     if not enlace:
@@ -724,7 +725,7 @@ def _bloque_suscribirse():
     if "/test_" in enlace:
         st.caption("🧪 Modo de prueba: no se cobra dinero real. Usa la tarjeta 4242 4242 4242 4242, "
                    "cualquier fecha futura y cualquier CVC.")
-    st.caption("El pago lo gestiona Stripe; CIMA no ve ni guarda los datos de tu tarjeta. "
+    st.caption(f"El pago lo gestiona Stripe; {NOMBRE_APP} no ve ni guarda los datos de tu tarjeta. "
                "Si acabas de pagar, espera unos segundos y pulsa «Comprobar».")
     if st.button("Comprobar"):
         st.rerun()
@@ -805,13 +806,13 @@ def _bloque_analisis(hoy):
 
 
 def pagina_pro():
-    st.title("CIMA Pro")
+    st.title(f"{NOMBRE_APP} Pro")
     hoy = date.today()
     est = consultas.estado_pro(uid())
     sub = est["suscripcion"]
     if est["es_pro"]:
         fin = f" · renovación o fin: {sub['fecha_fin']:%d/%m/%Y}" if sub and sub.get("fecha_fin") else ""
-        st.success(f"⭐ Tienes CIMA Pro activo{fin}.")
+        st.success(f"⭐ Tienes {NOMBRE_APP} Pro activo{fin}.")
         if portal := opcional("STRIPE_PORTAL_LINK"):
             st.link_button("Gestionar o cancelar mi suscripción",
                            f"{portal}?prefilled_email={quote(st.session_state.email or '')}")
@@ -896,7 +897,7 @@ def _publicar():
         texto = st.text_area("¿Qué quieres contar?", max_chars=1000)
         foto = st.file_uploader("Foto (opcional)", type=["jpg", "jpeg", "png", "webp"])
         sesion = st.selectbox("Compartir una sesión (opcional)", list(opciones), format_func=opciones.get)
-        st.caption("Lo que publicas lo ven todos los usuarios de CIMA con sesión iniciada.")
+        st.caption(f"Lo que publicas lo ven todos los usuarios de {NOMBRE_APP} con sesión iniciada.")
         if st.form_submit_button("Publicar", type="primary"):
             if not texto.strip() and not foto:
                 st.error("Escribe algo o añade una foto (si solo quieres compartir la sesión, añade unas palabras).")
@@ -924,7 +925,7 @@ def _personas():
     texto = st.text_input("Buscar por nombre", placeholder="Escribe un nombre…")
     gente = consultas.buscar_usuarios(uid(), texto)
     if not len(gente):
-        st.caption("No hay nadie con ese nombre." if texto else "Todavía no hay más usuarios en CIMA.")
+        st.caption("No hay nadie con ese nombre." if texto else f"Todavía no hay más usuarios en {NOMBRE_APP}.")
     for r in gente.itertuples():
         c1, c2 = st.columns([3, 1])
         c1.write(f"**{r.nombre}**" + (f" · {r.nivel_experiencia}" if r.nivel_experiencia else ""))
@@ -1114,7 +1115,7 @@ def main():
         st.balloons()
 
     global PAGINA_PRO
-    PAGINA_PRO = st.Page(pagina_pro, title="CIMA Pro", icon="⭐")
+    PAGINA_PRO = st.Page(pagina_pro, title=f"{NOMBRE_APP} Pro", icon="⭐")
     if "es_admin" not in st.session_state:
         st.session_state.es_admin = consultas.es_admin(uid())
     paginas = {
