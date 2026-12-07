@@ -580,3 +580,18 @@ def anadir_comida(uid, dia, hora, alimento, kcal, prot, carbs, grasa) -> None:
 def borrar_comida(uid, id_comida: int) -> None:
     with como_usuario(uid) as c:
         c.execute(text("delete from comida where id_comida = :c"), {"c": id_comida})
+
+
+# ================================================================ logros
+def comprobar_logros(uid) -> list[tuple[str, str]]:
+    """Concede los logros que ya cumples y devuelve los nuevos (nombre, icono)."""
+    with como_usuario(uid) as c:
+        return [(r.nombre, r.icono) for r in c.execute(text("select * from interno.comprobar_logros()"))]
+
+
+def logros(uid) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select l.id_logro, l.nombre, l.descripcion, l.condicion, l.icono, ul.conseguido_en
+            from logro l left join usuario_logro ul on ul.id_logro = l.id_logro and ul.id_usuario = :u
+            order by ul.conseguido_en is null, ul.conseguido_en, l.id_logro"""), {"u": str(uid)}).mappings().all())

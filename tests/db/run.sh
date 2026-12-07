@@ -20,3 +20,8 @@ $PSQL -d cima_social -f tests/db/auth_stub.sql
 $PSQL -d cima_social -f db/schema.sql
 $PSQL -d cima_social -c "$(sed -n '/-- 3) Fotos de publicaciones/,$p' db/storage.sql)"
 $PSQL -d cima_social -f tests/db/test_social.sql
+# Logros en una base limpia
+$PSQL -c "create database cima_logros"
+$PSQL -d cima_logros -f tests/db/auth_stub.sql
+$PSQL -d cima_logros -f db/schema.sql
+$PSQL -d cima_logros -f tests/db/test_logros.sql

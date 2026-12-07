@@ -41,6 +41,8 @@
       niveles), estilo (azul/dorado, DM Sans y Bricolage Grotesque, modo oscuro), menú en secciones
       (Agenda, Entreno, Social, Salud, Cuenta), catálogo de 41 ejercicios, Salud (evaluación, plan de
       calorías y macros, comidas). Migración 005 en Supabase. Pruebas: 19 Python + 34 BD
+- [x] Logros automáticos (11): se conceden al guardar datos; página Logros; los ya cumplidos se
+      concedieron al aplicar la migración 006. Pruebas: 19 Python + 42 BD
 
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)

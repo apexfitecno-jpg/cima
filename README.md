@@ -14,6 +14,7 @@ Streamlit + Supabase (PostgreSQL, Auth y Storage) + SQLAlchemy.
 - Comunidad: seguir personas, publicar (texto, foto, sesión compartida) y me gusta.
 - Entreno rápido serie a serie y «la montaña» (altitud, racha y niveles).
 - Salud: evaluación, calorías y macros diarios, registro de comidas.
+- Logros que se desbloquean solos.
 - Quedadas en gimnasios con control de plazas. Administración de gimnasios (solo administradores).
 
 ## Estructura

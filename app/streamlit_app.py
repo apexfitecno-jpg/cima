@@ -178,8 +178,9 @@ def pagina_registrar():
             st.error("Ya tienes una sesión con la misma fecha, hora y nombre. Cambia la hora o el nombre, "
                      "o búscala en **Historial**.")
             return
-        st.success(f"✅ Sesión guardada con {len(series)} series.")
-        st.balloons()
+        aviso(f"✅ Sesión guardada con {len(series)} series.")
+        st.session_state.globos = True
+        st.rerun()
 
 
 def pagina_historial():
@@ -268,12 +269,19 @@ def pagina_importar():
         barra.empty()
         st.success(f"✅ Sesiones nuevas: {r.sesiones_nuevas} · ya existentes: {r.sesiones_existentes}  \n"
                    f"Series nuevas: {r.series_nuevas} · ya existentes (omitidas): {r.series_existentes}")
+        for nombre, icono in consultas.comprobar_logros(uid()):
+            st.success(f"{icono} ¡Logro desbloqueado: **{nombre}**!")
 
 
 # --------------------------------------------------------------- calendario
-def aviso(texto: str) -> None:
-    """Mensaje que sobrevive al st.rerun() y se muestra una vez arriba de la página."""
-    st.session_state.aviso_pendiente = texto
+def aviso(texto: str, logros: bool = True) -> None:
+    """Mensaje que sobrevive al st.rerun() y se muestra una vez arriba de la página.
+    Tras guardar algo, comprueba también si se ha desbloqueado algún logro."""
+    st.session_state.setdefault("avisos", []).append(texto)
+    if logros:
+        for nombre, icono in consultas.comprobar_logros(uid()):
+            st.session_state.avisos.append(f"{icono} ¡Logro desbloqueado: **{nombre}**!")
+            st.session_state.globos = True
 
 
 ICONO_PENDIENTE = {"entreno": "🏋️", "evento": "📌", "meta": "🎯"}
@@ -326,7 +334,7 @@ def _plan_de_entreno(r, nombres, ids) -> None:
                     st.error(e)
                 if not errs:
                     consultas.guardar_series_planificadas(uid(), r.id_evento, series)
-                    aviso(f"Plan guardado: {len(series)} series en «{r.titulo}».")
+                    aviso(f"Plan guardado: {len(series)} series en «{r.titulo}».", logros=False)
                     st.rerun()
 
 
@@ -700,6 +708,28 @@ def pagina_salud():
 
 
 
+# --------------------------------------------------------------- logros
+def pagina_logros():
+    st.title("Logros")
+    lg = consultas.logros(uid())
+    if not len(lg):
+        st.info("Todavía no hay logros definidos.")
+        return
+    hechos = int(lg["conseguido_en"].notna().sum())
+    st.progress(hechos / len(lg), f"{hechos} de {len(lg)} conseguidos")
+    cols = st.columns(2)
+    for i, r in enumerate(lg.itertuples()):
+        with cols[i % 2].container(border=True):
+            conseguido = r.conseguido_en is not None
+            icono = r.icono or "🏅"
+            st.markdown(f"### {icono if conseguido else '🔒'} {r.nombre}")
+            if conseguido:
+                st.caption(f"{r.descripcion or ''} Conseguido el {_cuando(r.conseguido_en)}.")
+            else:
+                st.caption(f"Cómo conseguirlo: {r.condicion or r.descripcion or 'lo asigna un administrador'}.")
+
+
+
 # --------------------------------------------------------------- social
 ZONA = ZoneInfo("Europe/Madrid")
 
@@ -735,7 +765,7 @@ def _muro():
             if r.mia and c2.checkbox("Borrar", key=f"pub_conf_{r.id_publicacion}"):
                 if c2.button("Borrar definitivamente", key=f"pub_del_{r.id_publicacion}"):
                     archivos.borrar(consultas.borrar_publicacion(uid(), int(r.id_publicacion)))
-                    aviso("Publicación borrada.")
+                    aviso("Publicación borrada.", logros=False)
                     st.rerun()
 
 
@@ -827,7 +857,7 @@ def pagina_quedadas():
                 if voy:
                     if st.button("Cancelar mi plaza", key=f"qd_no_{r.id_quedada}"):
                         consultas.apuntarse(uid(), int(r.id_quedada), False)
-                        aviso("Has dejado libre tu plaza.")
+                        aviso("Has dejado libre tu plaza.", logros=False)
                         st.rerun()
                 elif libres > 0:
                     if st.button("Apuntarme", key=f"qd_si_{r.id_quedada}", type="primary"):
@@ -835,14 +865,14 @@ def pagina_quedadas():
                             consultas.apuntarse(uid(), int(r.id_quedada), True)
                             aviso(f"Apuntado/a a la quedada del {r.fecha:%d/%m} en {r.gimnasio}.")
                         except consultas.SinPlazas:
-                            aviso("Justo se ha llenado: ya no quedan plazas.")
+                            aviso("Justo se ha llenado: ya no quedan plazas.", logros=False)
                         st.rerun()
                 else:
                     st.caption("Completa: no quedan plazas.")
                 if str(r.id_organizador) == str(uid()) and st.checkbox("Borrar esta quedada", key=f"qd_conf_{r.id_quedada}"):
                     if st.button("Borrar definitivamente", key=f"qd_del_{r.id_quedada}"):
                         consultas.borrar_quedada(uid(), int(r.id_quedada))
-                        aviso("Quedada borrada.")
+                        aviso("Quedada borrada.", logros=False)
                         st.rerun()
     with t2:
         gyms = consultas.gimnasios(uid())
@@ -892,7 +922,7 @@ def pagina_admin():
             else:
                 consultas.guardar_gimnasio(uid(), nombre, direccion.strip() or None, lat, lon, horario.strip() or None,
                                            None if elegido is None else int(elegido))
-                aviso(f"Gimnasio guardado: {nombre.strip()}.")
+                aviso(f"Gimnasio guardado: {nombre.strip()}.", logros=False)
                 st.rerun()
     st.caption("Los ejercicios del catálogo se gestionan, de momento, desde Supabase → Table Editor → ejercicio.")
 
@@ -960,7 +990,7 @@ def main():
             auth.cerrar_sesion()
             st.rerun()
 
-    if msg := st.session_state.pop("aviso_pendiente", None):
+    for msg in st.session_state.pop("avisos", []):
         st.success(msg)
     if st.session_state.pop("globos", False):
         st.balloons()
@@ -969,7 +999,8 @@ def main():
         st.session_state.es_admin = consultas.es_admin(uid())
     paginas = {
         "Agenda": [st.Page(pagina_inicio, title="Inicio", icon="🏠", default=True),
-                   st.Page(pagina_calendario, title="Calendario", icon="🗓️")],
+                   st.Page(pagina_calendario, title="Calendario", icon="🗓️"),
+                   st.Page(pagina_logros, title="Logros", icon="🏅")],
         "Entreno": [st.Page(pagina_entreno, title="Entreno", icon="🏋️"),
                     st.Page(pagina_registrar, title="Sesión completa", icon="➕"),
                     st.Page(pagina_historial, title="Historial", icon="📅"),
