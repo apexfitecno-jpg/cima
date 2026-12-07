@@ -4,9 +4,9 @@
 | Ámbito | Estado |
 |---|---|
 | Local (espacio de trabajo de Claude) | Estructura, esquema SQL, pruebas, configuración |
-| GitHub | Pendiente: conectar GitHub en claude.ai |
+| GitHub | Publicado en apexfitecno-jpg/cima (rama main) |
 | Supabase | Esquema, seguridad, bucket privado y catálogo aplicados (proyecto `docaizryljmipfhxaear`, eu-west-1) |
-| Internet (Streamlit Cloud) | Pendiente |
+| Internet (Streamlit Cloud) | Activa en https://cima-entrenos.streamlit.app (se actualiza sola con cada push a main) |
 
 ## Completado
 - [x] Análisis del modelo E-R (20 tablas, ver `docs/MODELO.md`)
@@ -21,12 +21,15 @@
 - [x] Supabase: 21 tablas con RLS, 33 políticas, bucket `privado`, 12 ejercicios; asesor de seguridad sin avisos (solo un INFO intencionado)
 - [x] Interfaz V1: login, perfil+foto, registrar sesión, historial, progreso, importar CSV
 - [x] Pruebas Python de importación y reglas: 9/9; consultas SQL de la app probadas con RLS en PostgreSQL local
-- [ ] La interfaz aún NO se ha ejecutado (Streamlit no instalable aquí): se verifica al desplegar
+- [x] Desplegado (Python 3.12.16, Streamlit 1.68.0). Corregido fallo del formulario de perfil.
+- [x] Verificado en producción con la cuenta real: inicio de sesión, perfil, foto en bucket privado,
+      sesión manual, importación CSV sin duplicados, récords, persistencia tras reinicio
 
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
-- [ ] Repositorio en GitHub y primer push
-- [ ] Despliegue en Streamlit Community Cloud y verificación
+- [ ] Usuario: cerrar sesión y volver a entrar
+- [ ] Usuario: probar desde el móvil
+- [ ] Opcional: protección de contraseñas filtradas (aviso del asesor de Supabase)
 
 ## Decisiones tomadas
 - Python 3.12 en Streamlit Cloud (se elige en *Advanced settings*; runtime.txt no se respeta).
