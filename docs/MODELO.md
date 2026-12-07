@@ -19,8 +19,8 @@
 | | GIMNASIO | `gimnasio` | catálogo, solo admin |
 | 4 Tracking IA | EVALUACIÓN (COMPLETA 1:n) | `evaluacion` | |
 | | PLAN NUTRICIONAL (GENERA 1:n) | `plan_nutricional` | se calcula al guardar la evaluación (Mifflin-St Jeor), sin IA |
-| | SUSCRIPCIÓN (CONTRATA 1:n) | `suscripcion` | solo admin la activa |
-| | ANÁLISIS CORPORAL (SOLICITA 1:n) | `analisis_corporal` | fotos en bucket privado |
+| | SUSCRIPCIÓN (CONTRATA 1:n) | `suscripcion` | la crea/actualiza la función `stripe-webhook` al pagar o cancelar; enlazada por `stripe_subscription_id` |
+| | ANÁLISIS CORPORAL (SOLICITA 1:n) | `analisis_corporal` | solo Pro (política restrictiva), máx. 20/mes; IA Claude Sonnet 5.5; fotos reducidas en bucket privado |
 | | COMIDA (REGISTRA 1:n) | `comida` | |
 
 ## Ambigüedades detectadas y cómo se han resuelto

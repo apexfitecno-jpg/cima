@@ -1,0 +1,74 @@
+"""Análisis corporal con la API de Claude. La clave (ANTHROPIC_API_KEY) solo vive en el servidor."""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import re
+
+MODELO = "claude-sonnet-5-5"
+LADO_MAX = 1024          # px: suficiente para el análisis y abarata el coste (~1.000 tokens por foto)
+
+INSTRUCCIONES = """Eres el asistente de seguimiento físico de una app de entrenamiento.
+Recibes dos fotos de la misma persona (frontal y lateral) y algunos datos que ella ha dado.
+Responde SOLO con un objeto JSON, sin texto alrededor, con esta forma:
+{"grasa_estimada_pct": número o null, "comentario": "texto en español"}
+
+Reglas:
+- "grasa_estimada_pct" es una estimación visual aproximada del porcentaje de grasa corporal.
+  Si las fotos no permiten estimarlo (ropa holgada, mala luz, no se ve el cuerpo), pon null y explica por qué.
+- "comentario": 3-5 frases, tono neutro y motivador. Describe lo que se observa (postura, simetría,
+  desarrollo muscular por zonas) y una o dos sugerencias de entrenamiento.
+- Sin juicios estéticos, sin comentarios sobre el atractivo, sin consejos médicos ni de dieta extrema.
+  Deja claro que es una estimación orientativa, no una medición.
+- Si las fotos no muestran a una persona, pon null y dilo en el comentario."""
+
+
+class IANoConfigurada(RuntimeError):
+    pass
+
+
+def preparar_foto(datos: bytes) -> tuple[str, str]:
+    """Reduce la foto a LADO_MAX px como JPEG y la devuelve en base64 (sin metadatos EXIF)."""
+    from PIL import Image, ImageOps
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(datos))).convert("RGB")
+    img.thumbnail((LADO_MAX, LADO_MAX))
+    salida = io.BytesIO()
+    img.save(salida, format="JPEG", quality=85)
+    return base64.standard_b64encode(salida.getvalue()).decode(), "image/jpeg"
+
+
+def interpretar(texto: str) -> dict:
+    """Extrae el JSON de la respuesta y valida los valores (nunca se guarda algo absurdo)."""
+    m = re.search(r"\{.*\}", texto or "", re.S)
+    try:
+        datos = json.loads(m.group(0)) if m else {}
+    except json.JSONDecodeError:
+        datos = {}
+    grasa = datos.get("grasa_estimada_pct")
+    try:
+        grasa = round(float(grasa), 1) if grasa is not None else None
+    except (TypeError, ValueError):
+        grasa = None
+    if grasa is not None and not (3 <= grasa <= 60):
+        grasa = None
+    comentario = str(datos.get("comentario") or "").strip()[:1500]
+    if not comentario:
+        comentario = "No se pudo generar el análisis de estas fotos. Prueba con otras, con buena luz y ropa ajustada."
+    return {"grasa_estimada_pct": grasa, "comentario": comentario}
+
+
+def analizar(frontal: bytes, lateral: bytes, contexto: str, api_key: str | None) -> dict:
+    if not api_key:
+        raise IANoConfigurada
+    from anthropic import Anthropic
+    cliente = Anthropic(api_key=api_key, timeout=60, max_retries=2)
+    contenido = []
+    for nombre, datos in (("frontal", frontal), ("lateral", lateral)):
+        b64, tipo = preparar_foto(datos)
+        contenido.append({"type": "text", "text": f"Foto {nombre}:"})
+        contenido.append({"type": "image", "source": {"type": "base64", "media_type": tipo, "data": b64}})
+    contenido.append({"type": "text", "text": f"Datos de la persona: {contexto}"})
+    respuesta = cliente.messages.create(model=MODELO, max_tokens=700, system=INSTRUCCIONES,
+                                        messages=[{"role": "user", "content": contenido}])
+    return interpretar("".join(b.text for b in respuesta.content if getattr(b, "type", "") == "text"))

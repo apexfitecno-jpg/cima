@@ -2,6 +2,7 @@
 así que las políticas RLS se aplican siempre. Consultas siempre parametrizadas."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -595,3 +596,53 @@ def logros(uid) -> pd.DataFrame:
             select l.id_logro, l.nombre, l.descripcion, l.condicion, l.icono, ul.conseguido_en
             from logro l left join usuario_logro ul on ul.id_logro = l.id_logro and ul.id_usuario = :u
             order by ul.conseguido_en is null, ul.conseguido_en, l.id_logro"""), {"u": str(uid)}).mappings().all())
+
+
+# ================================================================ modo Pro
+def estado_pro(uid) -> dict:
+    with solo_lectura(uid) as c:
+        es = bool(c.execute(text("select interno.es_pro(:u)"), {"u": str(uid)}).scalar())
+        sub = c.execute(text("""select estado, fecha_inicio, fecha_fin, precio from suscripcion
+                                where id_usuario = :u order by (estado = 'activa') desc, fecha_inicio desc limit 1"""),
+                        {"u": str(uid)}).mappings().first()
+        return {"es_pro": es, "suscripcion": dict(sub) if sub else None}
+
+
+class LimiteAnalisis(Exception):
+    pass
+
+
+class NoEsPro(Exception):
+    pass
+
+
+def guardar_analisis(uid, hoy, foto_frontal, foto_lateral, grasa, comentario, medidas: dict | None) -> None:
+    try:
+        with como_usuario(uid) as c:
+            c.execute(text("""insert into analisis_corporal (id_usuario, fecha, foto_frontal, foto_lateral,
+                                     grasa_estimada_pct, medidas, comentario_ia)
+                              values (:u, :f, :ff, :fl, :g, cast(:m as jsonb), :c)"""),
+                      {"u": str(uid), "f": hoy, "ff": foto_frontal, "fl": foto_lateral, "g": grasa,
+                       "m": None if not medidas else json.dumps(medidas), "c": comentario})
+    except IntegrityError as e:
+        if "máximo de 20" in str(e.orig):
+            raise LimiteAnalisis from None
+        raise
+    except Exception as e:  # la política restrictiva rechaza la escritura si no eres Pro
+        if "row-level security" in str(getattr(e, "orig", e)):
+            raise NoEsPro from None
+        raise
+
+
+def analisis_del_mes(uid, hoy) -> int:
+    with solo_lectura(uid) as c:
+        return int(c.execute(text("""select count(*) from analisis_corporal where id_usuario = :u
+                                     and date_trunc('month', fecha) = date_trunc('month', cast(:f as date))"""),
+                             {"u": str(uid), "f": hoy}).scalar())
+
+
+def historial_analisis(uid) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""select id_analisis, fecha, foto_frontal, foto_lateral, grasa_estimada_pct,
+                                     medidas, comentario_ia from analisis_corporal where id_usuario = :u
+                                     order by fecha desc, id_analisis desc"""), {"u": str(uid)}).mappings().all())

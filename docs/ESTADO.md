@@ -43,6 +43,9 @@
       calorías y macros, comidas). Migración 005 en Supabase. Pruebas: 19 Python + 34 BD
 - [x] Logros automáticos (11): se conceden al guardar datos; página Logros; los ya cumplidos se
       concedieron al aplicar la migración 006. Pruebas: 19 Python + 42 BD
+- [x] Modo Pro: pago con Stripe Payment Link (client_reference_id = usuario), función stripe-webhook en
+      Supabase (firma verificada), Pro automático; análisis corporal con IA (consentimiento, fotos
+      reducidas, tope 20/mes en la base). Migración 008. Pruebas: 23 Python + 51 BD
 
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
@@ -50,7 +53,11 @@
 - [x] Usuario: probar desde el móvil (se ve bien)
 - [ ] Usuario: dar de alta sus gimnasios y probar Comunidad y Quedadas
 - [ ] Usuario: probar Entreno rápido, la montaña y Salud
-- [ ] Pro: análisis corporal con IA (servicio de pago, pedir autorización)
+- [ ] Usuario: crear cuenta de Stripe (modo prueba), producto, Payment Link, portal y webhook
+- [ ] Usuario: secretos STRIPE_SECRET_KEY y STRIPE_WEBHOOK_SECRET en Supabase (Edge Functions)
+- [ ] Usuario: cuenta en la API de Claude con tope de gasto; secretos en Streamlit
+- [ ] Probar un pago de prueba de principio a fin
+- [ ] Antes de cobrar de verdad: alta como vendedor, IVA/facturas (gestor), pasar Stripe a modo real
 - [ ] Opcional: protección de contraseñas filtradas (aviso del asesor de Supabase)
 
 ## Decisiones tomadas

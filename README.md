@@ -15,7 +15,8 @@ Streamlit + Supabase (PostgreSQL, Auth y Storage) + SQLAlchemy.
 - Entreno rápido serie a serie y «la montaña» (altitud, racha y niveles).
 - Salud: evaluación, calorías y macros diarios, registro de comidas.
 - Logros que se desbloquean solos.
-- Quedadas en gimnasios con control de plazas. Administración de gimnasios (solo administradores).
+- Quedadas en gimnasios con control de plazas.
+- CIMA Pro: suscripción con Stripe que activa cada usuario y análisis corporal con IA. Administración de gimnasios (solo administradores).
 
 ## Estructura
 ```
@@ -34,6 +35,8 @@ db/seed/                  Catálogo inicial de ejercicios
 src/cima/vista_calendario.py  Cuadrícula del mes
 src/cima/tablas.py        Conversión de resultados a tablas
 src/cima/alimentos.py     Alimentos rápidos (valores aproximados)
+src/cima/ia.py            Análisis corporal con la API de Claude
+supabase/functions/       Función stripe-webhook (avisos de pago)
 .streamlit/config.toml    Colores y tipografías (del prototipo)
 tests/                    Pruebas (python -m pytest; bash tests/db/run.sh)
 ```

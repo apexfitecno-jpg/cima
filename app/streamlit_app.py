@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 from datetime import date, datetime, timedelta
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 from pathlib import Path
 
@@ -13,7 +14,8 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-from cima import alimentos, archivos, auth, consultas, importar, vista_calendario as vc  # noqa: E402
+from cima import alimentos, archivos, auth, consultas, ia, importar, vista_calendario as vc  # noqa: E402
+from cima.config import opcional  # noqa: E402
 from cima.config import ConfiguracionIncompleta  # noqa: E402
 from cima.reglas import (ESTADOS_EVENTO, TIPOS_EVENTO, EventoNuevo, ObjetivoNuevo, SerieNueva,  # noqa: E402
                          SesionNueva, errores_evento, errores_objetivo, errores_serie, errores_sesion,
@@ -704,8 +706,123 @@ def pagina_salud():
         st.markdown(f"### Análisis corporal <span style='background:{DORADO};color:#fff;border-radius:6px;"
                     "padding:1px 8px;font-size:.8rem'>PRO</span>", unsafe_allow_html=True)
         st.write("Seguimiento con fotos, evolución y análisis de tu físico con IA.")
-        st.caption("Próximamente. Necesita un servicio de IA de pago: no se activará nada sin tu autorización.")
+        st.page_link(PAGINA_PRO, label="Ir a CIMA Pro", icon="⭐")
 
+
+# --------------------------------------------------------------- modo Pro
+def _bloque_suscribirse():
+    enlace = opcional("STRIPE_PAYMENT_LINK")
+    st.markdown("**CIMA Pro · 9,99 €/mes**")
+    st.write("Análisis corporal con IA a partir de tus fotos, con seguimiento de tu evolución. "
+             "El resto de la app sigue siendo gratis.")
+    if not enlace:
+        st.info("El pago todavía no está disponible.")
+        return
+    url = (f"{enlace}?client_reference_id={uid()}"
+           f"&prefilled_email={quote(st.session_state.email or '')}&locale=es")
+    st.link_button("Hazte Pro", url, type="primary", width="stretch")
+    if "/test_" in enlace:
+        st.caption("🧪 Modo de prueba: no se cobra dinero real. Usa la tarjeta 4242 4242 4242 4242, "
+                   "cualquier fecha futura y cualquier CVC.")
+    st.caption("El pago lo gestiona Stripe; CIMA no ve ni guarda los datos de tu tarjeta. "
+               "Si acabas de pagar, espera unos segundos y pulsa «Comprobar».")
+    if st.button("Comprobar"):
+        st.rerun()
+
+
+def _bloque_analisis(hoy):
+    usados = consultas.analisis_del_mes(uid(), hoy)
+    st.caption(f"Análisis este mes: {usados} de 20.")
+    if not opcional("ANTHROPIC_API_KEY"):
+        st.info("El análisis con IA todavía no está configurado.")
+        return
+    with st.form("form_analisis", clear_on_submit=True):
+        c1, c2 = st.columns(2)
+        frontal = c1.file_uploader("Foto frontal", type=["jpg", "jpeg", "png", "webp"])
+        lateral = c2.file_uploader("Foto lateral", type=["jpg", "jpeg", "png", "webp"])
+        peso = st.number_input("Peso hoy (kg, opcional)", min_value=30.0, max_value=300.0, step=0.1, value=None)
+        acepto = st.checkbox("Acepto que estas fotos se guarden en mi carpeta privada y se envíen a la IA "
+                             "(Anthropic) solo para hacer este análisis.")
+        if st.form_submit_button("Analizar", type="primary", width="stretch"):
+            if not (frontal and lateral):
+                st.error("Sube las dos fotos: frontal y lateral.")
+                return
+            if not acepto:
+                st.error("Para analizar las fotos necesitas aceptar su envío a la IA.")
+                return
+            if usados >= 20:
+                st.error("Has llegado al máximo de 20 análisis este mes.")
+                return
+            ev = consultas.ultima_evaluacion(uid()) or {}
+            contexto = ", ".join(x for x in [
+                f"peso {peso:g} kg" if peso else (f"peso {ev['peso_kg']:g} kg" if ev.get("peso_kg") else ""),
+                f"altura {ev['altura_cm']:g} cm" if ev.get("altura_cm") else "",
+                f"edad {ev['edad']}" if ev.get("edad") else "", f"sexo {ev['sexo']}" if ev.get("sexo") else "",
+                f"objetivo: {ev['objetivo']}" if ev.get("objetivo") else ""] if x) or "sin datos adicionales"
+            with st.spinner("Analizando tus fotos…"):
+                try:
+                    res = ia.analizar(frontal.getvalue(), lateral.getvalue(), contexto, opcional("ANTHROPIC_API_KEY"))
+                except Exception:  # noqa: BLE001 — no se muestran detalles técnicos ni la clave
+                    st.error("La IA no ha podido analizar las fotos ahora mismo. No se ha guardado nada; "
+                             "prueba de nuevo en unos minutos.")
+                    return
+                rutas = []
+                try:
+                    rutas = [archivos.subir_foto_analisis(uid(), f.getvalue()) for f in (frontal, lateral)]
+                    consultas.guardar_analisis(uid(), hoy, rutas[0], rutas[1], res["grasa_estimada_pct"],
+                                               res["comentario"], {"peso_kg": peso} if peso else None)
+                except consultas.NoEsPro:
+                    for r in rutas:
+                        archivos.borrar(r)
+                    st.error("Tu suscripción Pro no está activa.")
+                    return
+                except consultas.LimiteAnalisis:
+                    for r in rutas:
+                        archivos.borrar(r)
+                    st.error("Has llegado al máximo de 20 análisis este mes.")
+                    return
+                except Exception:
+                    for r in rutas:
+                        archivos.borrar(r)
+                    raise
+            aviso("Análisis guardado.", logros=False)
+            st.rerun()
+
+    hist = consultas.historial_analisis(uid())
+    if len(hist):
+        if hist["grasa_estimada_pct"].notna().sum() > 1:
+            st.line_chart(hist.dropna(subset=["grasa_estimada_pct"]).set_index("fecha")["grasa_estimada_pct"],
+                          height=160)
+        for r in hist.itertuples():
+            with st.expander(f"{r.fecha:%d/%m/%Y}" + (f" · ~{r.grasa_estimada_pct:g} % grasa (estimado)"
+                                                     if pd.notna(r.grasa_estimada_pct) else "")):
+                c1, c2 = st.columns(2)
+                for col, ruta in ((c1, r.foto_frontal), (c2, r.foto_lateral)):
+                    if url := archivos.url_temporal(ruta):
+                        col.image(url, width="stretch")
+                st.write(r.comentario_ia)
+        st.caption("Estimación visual orientativa hecha por IA; no es una medición ni un consejo médico.")
+
+
+def pagina_pro():
+    st.title("CIMA Pro")
+    hoy = date.today()
+    est = consultas.estado_pro(uid())
+    sub = est["suscripcion"]
+    if est["es_pro"]:
+        fin = f" · renovación o fin: {sub['fecha_fin']:%d/%m/%Y}" if sub and sub.get("fecha_fin") else ""
+        st.success(f"⭐ Tienes CIMA Pro activo{fin}.")
+        if portal := opcional("STRIPE_PORTAL_LINK"):
+            st.link_button("Gestionar o cancelar mi suscripción",
+                           f"{portal}?prefilled_email={quote(st.session_state.email or '')}")
+        with st.container(border=True):
+            st.subheader("Análisis corporal")
+            _bloque_analisis(hoy)
+    else:
+        if sub and sub["estado"] != "activa":
+            st.info(f"Tu suscripción Pro está {sub['estado']}.")
+        with st.container(border=True):
+            _bloque_suscribirse()
 
 
 # --------------------------------------------------------------- logros
@@ -732,6 +849,7 @@ def pagina_logros():
 
 # --------------------------------------------------------------- social
 ZONA = ZoneInfo("Europe/Madrid")
+PAGINA_PRO = None  # se crea en main()
 
 
 def _cuando(ts) -> str:
@@ -995,6 +1113,8 @@ def main():
     if st.session_state.pop("globos", False):
         st.balloons()
 
+    global PAGINA_PRO
+    PAGINA_PRO = st.Page(pagina_pro, title="CIMA Pro", icon="⭐")
     if "es_admin" not in st.session_state:
         st.session_state.es_admin = consultas.es_admin(uid())
     paginas = {
@@ -1008,7 +1128,7 @@ def main():
                     st.Page(pagina_importar, title="Importar CSV", icon="📥")],
         "Social": [st.Page(pagina_comunidad, title="Comunidad", icon="👥"),
                    st.Page(pagina_quedadas, title="Quedadas", icon="🤝")],
-        "Salud": [st.Page(pagina_salud, title="Nutrición y cuerpo", icon="💙")],
+        "Salud": [st.Page(pagina_salud, title="Nutrición y cuerpo", icon="💙"), PAGINA_PRO],
         "Cuenta": [st.Page(pagina_perfil, title="Mi perfil", icon="👤")],
     }
     if st.session_state.es_admin:

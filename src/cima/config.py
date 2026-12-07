@@ -51,3 +51,14 @@ def ajustes() -> Ajustes:
     if url.startswith("postgresql://") or url.startswith("postgres://"):
         url = "postgresql+psycopg://" + url.split("://", 1)[1]
     return Ajustes(url, valores["SUPABASE_URL"], valores["SUPABASE_PUBLISHABLE_KEY"])
+
+
+def opcional(nombre: str) -> str | None:
+    """Ajustes que pueden faltar sin romper la app (pagos e IA): devuelve None si no están."""
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
+    v = _leer(nombre)
+    return v.strip() if v and v.strip() and "xxxx" not in v else None

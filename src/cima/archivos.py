@@ -51,3 +51,14 @@ def borrar(ruta: str | None) -> None:
         cliente().storage.from_(BUCKET).remove([ruta])
     except Exception:  # noqa: BLE001 — si falla, queda un archivo huérfano en tu carpeta privada
         pass
+
+
+def subir_foto_analisis(uid: str, datos: bytes) -> str:
+    """Guarda la foto del análisis en tu carpeta privada (reducida y sin metadatos)."""
+    import base64
+    import uuid
+    from .ia import preparar_foto
+    b64, _ = preparar_foto(datos)
+    ruta = f"{uid}/analisis/{uuid.uuid4().hex}.jpg"
+    cliente().storage.from_(BUCKET).upload(ruta, base64.standard_b64decode(b64), {"content-type": "image/jpeg"})
+    return ruta

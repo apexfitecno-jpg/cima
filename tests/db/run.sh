@@ -25,3 +25,8 @@ $PSQL -c "create database cima_logros"
 $PSQL -d cima_logros -f tests/db/auth_stub.sql
 $PSQL -d cima_logros -f db/schema.sql
 $PSQL -d cima_logros -f tests/db/test_logros.sql
+# Modo Pro en una base limpia
+$PSQL -c "create database cima_pro"
+$PSQL -d cima_pro -f tests/db/auth_stub.sql
+$PSQL -d cima_pro -f db/schema.sql
+$PSQL -d cima_pro -f tests/db/test_pro.sql
