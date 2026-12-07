@@ -13,6 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 # cambian esos dos archivos, hay que reiniciar la app (Manage app → Reboot).
 for _m in [m for m in sys.modules if m.startswith("cima.") and m not in ("cima.config", "cima.db")]:
     del sys.modules[_m]
+    # `from cima import x` usa el atributo del paquete si existe: hay que quitarlo también
+    if "cima" in sys.modules and hasattr(sys.modules["cima"], _m.split(".", 1)[1]):
+        delattr(sys.modules["cima"], _m.split(".", 1)[1])
 
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
