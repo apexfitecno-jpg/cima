@@ -7,6 +7,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+# Streamlit Cloud actualiza los archivos desde GitHub sin reiniciar, y conserva en memoria
+# la versión antigua de los módulos de src/. Se recargan en cada ejecución (son pequeños).
+# Se mantienen config y db para no recrear la conexión a la base en cada clic; si se
+# cambian esos dos archivos, hay que reiniciar la app (Manage app → Reboot).
+for _m in [m for m in sys.modules if m.startswith("cima.") and m not in ("cima.config", "cima.db")]:
+    del sys.modules[_m]
+
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
