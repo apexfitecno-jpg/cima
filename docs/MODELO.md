@@ -4,7 +4,8 @@
 |---|---|---|---|
 | — | USUARIO | `usuario` | `id_usuario` = UUID de Supabase Auth |
 | 1 Calendario | OBJETIVO (FIJA 1:n) | `objetivo` | `progreso` en %, NULL = sin medir |
-| | EVENTO (AGENDA 1:n) | `evento` | tipo: entreno / evento / meta |
+| | EVENTO (AGENDA 1:n) | `evento` | tipo: entreno / evento / meta; `id_sesion` enlaza la sesión registrada al marcarlo hecho |
+| | *SERIE PLANIFICADA* (ampliación, evento 1:n) | `evento_serie` | series previstas de un entreno; al pulsar Hecho se copian a una sesión real |
 | 2 Entrenamiento | SESIÓN (REALIZA 1:n) | `sesion` | única por usuario+fecha+hora+nombre (evita duplicados al importar) |
 | | SERIE (CONTIENE 1:n, SE USA EN n:1) | `serie` | única por sesión+ejercicio+nº de serie |
 | | EJERCICIO | `ejercicio` | catálogo, solo admin |
@@ -30,7 +31,9 @@
 4. **COMPARTE** es 1:n pero el diagrama le da tabla propia: se mantiene, con una sesión
    por publicación como máximo.
 5. **Plazas** de una quedada frente a **Estado** de participación: las canceladas no cuentan.
-6. **EVENTO tipo "entreno"** y **SESIÓN** no están enlazados (planificado frente a hecho).
+6. **EVENTO tipo "entreno"** y **SESIÓN**: el diagrama no los enlazaba. Ampliación acordada con el usuario
+   (07/12/2026): un entreno puede llevar series planificadas, y al marcarlo hecho se registra solo como
+   sesión (`evento.id_sesion`). No se registra nada si no hay plan (no se inventan series) ni antes de su fecha.
 7. **Email** está también en la cuenta de Supabase Auth; se copia al crear el perfil.
 8. Valores de nivel de experiencia, dificultad, actividad y estados: listas cerradas
    propuestas (ver `db/schema.sql`), fáciles de ampliar con una migración.

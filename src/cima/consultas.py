@@ -180,16 +180,84 @@ def borrar_objetivo(uid, id_objetivo: int) -> None:
 def eventos(uid, desde, hasta) -> pd.DataFrame:
     with solo_lectura(uid) as c:
         return _df(c.execute(text("""
-            select id_evento, titulo, tipo, fecha, hora, estado from evento
-            where fecha between :d and :h order by fecha, hora nulls first, id_evento"""),
+            select e.id_evento, e.titulo, e.tipo, e.fecha, e.hora, e.estado, e.id_sesion,
+                   (select count(*) from evento_serie es where es.id_evento = e.id_evento) as series_plan
+            from evento e
+            where e.fecha between :d and :h order by e.fecha, e.hora nulls first, e.id_evento"""),
             {"d": desde, "h": hasta}).mappings().all())
 
 
-def crear_evento(uid, ev) -> None:
+def _guardar_plan(c, id_evento: int, series: list[SerieNueva]) -> None:
+    c.execute(text("delete from evento_serie where id_evento = :e"), {"e": id_evento})
+    for s in series:
+        c.execute(text("""insert into evento_serie (id_evento, id_ejercicio, numero_serie, repeticiones, kg, rpe)
+                          values (:e, :ej, :n, :r, :kg, :rpe)"""),
+                  {"e": id_evento, "ej": s.id_ejercicio, "n": s.numero_serie, "r": s.repeticiones,
+                   "kg": s.kg, "rpe": s.rpe})
+
+
+def crear_evento(uid, ev, series: list[SerieNueva] | None = None) -> int:
+    """Evento + series planificadas en una sola transacción."""
     with como_usuario(uid) as c:
-        c.execute(text("""insert into evento (id_usuario, titulo, tipo, fecha, hora, estado)
-                          values (:u, :t, :ti, :f, :h, :e)"""),
-                  {"u": str(uid), "t": ev.titulo.strip(), "ti": ev.tipo, "f": ev.fecha, "h": ev.hora, "e": ev.estado})
+        eid = c.execute(text("""insert into evento (id_usuario, titulo, tipo, fecha, hora, estado)
+                                values (:u, :t, :ti, :f, :h, :e) returning id_evento"""),
+                        {"u": str(uid), "t": ev.titulo.strip(), "ti": ev.tipo, "f": ev.fecha,
+                         "h": ev.hora, "e": ev.estado}).scalar_one()
+        if series:
+            _guardar_plan(c, eid, series)
+        return eid
+
+
+def series_planificadas(uid, id_evento: int) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select ej.nombre as ejercicio, es.repeticiones, es.kg, es.rpe
+            from evento_serie es join ejercicio ej using (id_ejercicio)
+            where es.id_evento = :e order by es.id_evento_serie"""), {"e": id_evento}).mappings().all())
+
+
+def guardar_series_planificadas(uid, id_evento: int, series: list[SerieNueva]) -> None:
+    """Sustituye el plan completo (borrar + insertar en la misma transacción)."""
+    with como_usuario(uid) as c:
+        _guardar_plan(c, id_evento, series)
+
+
+@dataclass
+class ResultadoHecho:
+    marcado: bool
+    series_registradas: int = 0
+    motivo: str | None = None    # None | "futuro" | "sin_plan" | "ya_registrada" | "no_es_entreno"
+
+
+def marcar_hecho(uid, id_evento: int, hoy) -> ResultadoHecho:
+    """Marca el evento como hecho y, si es un entreno con series planificadas, las registra
+    como sesión real. Todo en una transacción: o se guarda todo o nada."""
+    with como_usuario(uid) as c:
+        ev = c.execute(text("""select tipo, titulo, fecha, hora, id_sesion from evento
+                               where id_evento = :e for update"""), {"e": id_evento}).mappings().first()
+        if ev is None:
+            return ResultadoHecho(False, motivo="no_existe")
+        if ev["fecha"] > hoy:
+            return ResultadoHecho(False, motivo="futuro")
+        c.execute(text("update evento set estado = 'hecho' where id_evento = :e"), {"e": id_evento})
+        if ev["tipo"] != "entreno":
+            return ResultadoHecho(True, motivo="no_es_entreno")
+        if ev["id_sesion"] is not None:
+            return ResultadoHecho(True, motivo="ya_registrada")
+        if not c.execute(text("select count(*) from evento_serie where id_evento = :e"), {"e": id_evento}).scalar():
+            return ResultadoHecho(True, motivo="sin_plan")
+        sid = c.execute(text("""
+            insert into sesion (id_usuario, fecha, hora_inicio, nombre_objetivo, notas)
+            values (:u, :f, :h, :t, 'Registrada desde el calendario')
+            on conflict on constraint sesion_unica do update set id_usuario = excluded.id_usuario
+            returning id_sesion"""),
+            {"u": str(uid), "f": ev["fecha"], "h": ev["hora"], "t": ev["titulo"]}).scalar_one()
+        n = c.execute(text("""
+            insert into serie (id_sesion, id_ejercicio, numero_serie, repeticiones, kg, rpe)
+            select :s, id_ejercicio, numero_serie, repeticiones, kg, rpe from evento_serie where id_evento = :e
+            on conflict on constraint serie_unica do nothing"""), {"s": sid, "e": id_evento}).rowcount
+        c.execute(text("update evento set id_sesion = :s where id_evento = :e"), {"s": sid, "e": id_evento})
+        return ResultadoHecho(True, series_registradas=n)
 
 
 def cambiar_estado_evento(uid, id_evento: int, estado: str) -> None:

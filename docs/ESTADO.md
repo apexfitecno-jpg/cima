@@ -30,11 +30,14 @@
 - [x] Calendario verificado en producción (Inicio sin errores; vista mensual con 💪 los días 1 y 7)
 - [x] Corregido: Streamlit Cloud no recargaba src/ al publicar. Regla: cada publicación cambia la
       línea "Publicado:" de requirements.txt para forzar un reinicio completo
+- [x] Series planificadas en entrenos: al pulsar Hecho se registran solas como sesión (migración 003,
+      aplicada en Supabase; probada en local con RLS y sin duplicados al repetir)
 
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
 - [x] Usuario: cerrar sesión y volver a entrar
 - [x] Usuario: probar desde el móvil (se ve bien)
+- [ ] Usuario: probar planificar un entreno con series y marcarlo hecho
 - [ ] Opcional: protección de contraseñas filtradas (aviso del asesor de Supabase)
 
 ## Decisiones tomadas

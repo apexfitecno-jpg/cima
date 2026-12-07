@@ -91,17 +91,45 @@ def pagina_inicio():
             st.write(f"{TIPOS_EVENTO[r.tipo]} · **{cuando}**" + (f" {r.hora:%H:%M}" if r.hora else "") + f" — {r.titulo}")
 
 
-def _plantilla_series(cat: pd.DataFrame) -> pd.DataFrame:
-    """Precarga: los ejercicios de tu última sesión (con kg y reps), si existe."""
-    vacia = pd.DataFrame({"ejercicio": pd.Series(dtype=str), "repeticiones": pd.Series(dtype="Int64"),
-                          "kg": pd.Series(dtype=float), "rpe": pd.Series(dtype=float)})
-    if not st.session_state.get("repetir"):
-        return vacia
+def _series_vacias() -> pd.DataFrame:
+    return pd.DataFrame({"ejercicio": pd.Series(dtype=str), "repeticiones": pd.Series(dtype="Int64"),
+                         "kg": pd.Series(dtype=float), "rpe": pd.Series(dtype=float)})
+
+
+def _plantilla_series(copiar: bool) -> pd.DataFrame:
+    """Precarga: los ejercicios de tu última sesión (con kg y reps), si lo pides y existe."""
+    if not copiar:
+        return _series_vacias()
     h = consultas.historial(uid())
     if not len(h):
-        return vacia
+        return _series_vacias()
     s = consultas.series_de_sesion(uid(), int(h.iloc[0]["id_sesion"]))
-    return s[["ejercicio", "repeticiones", "kg", "rpe"]] if len(s) else vacia
+    return s[["ejercicio", "repeticiones", "kg", "rpe"]] if len(s) else _series_vacias()
+
+
+def _editor_series(datos: pd.DataFrame, key: str, nombres: list[str]) -> pd.DataFrame:
+    return st.data_editor(
+        datos, num_rows="dynamic", width="stretch", hide_index=True, key=key,
+        column_config={
+            "ejercicio": st.column_config.SelectboxColumn("Ejercicio", options=nombres, required=True, width="medium"),
+            "repeticiones": st.column_config.NumberColumn("Reps", min_value=0, max_value=1000, step=1, required=True),
+            "kg": st.column_config.NumberColumn("Kg", min_value=0.0, max_value=1000.0, step=0.5),
+            "rpe": st.column_config.NumberColumn("RPE", min_value=1.0, max_value=10.0, step=0.5),
+        })
+
+
+def _leer_series(tabla: pd.DataFrame, ids: dict) -> tuple[list[SerieNueva], list[str]]:
+    """Convierte la tabla editada en series numeradas, con errores que indican la fila."""
+    series, errores = [], []
+    for i, r in enumerate(tabla.dropna(how="all").itertuples(index=False), 1):
+        if vacio(r.ejercicio) or vacio(r.repeticiones):
+            errores.append(f"Fila {i}: faltan el ejercicio o las repeticiones.")
+            continue
+        s = SerieNueva(int(ids[r.ejercicio]), 1, int(r.repeticiones),
+                       None if vacio(r.kg) else float(r.kg), None if vacio(r.rpe) else float(r.rpe))
+        errores += [f"Fila {i}: {e}" for e in errores_serie(s)]
+        series.append(s)
+    return numerar_series(series), errores
 
 
 def pagina_registrar():
@@ -123,37 +151,22 @@ def pagina_registrar():
     notas = st.text_area("Notas", placeholder="Opcional", height=68)
 
     st.markdown("**Series** — una fila por serie; se numeran solas. Deja *kg* vacío si es peso corporal.")
-    tabla = st.data_editor(
-        _plantilla_series(cat), num_rows="dynamic", width="stretch", hide_index=True,
-        key=f"series_{st.session_state.get('repetir', False)}",
-        column_config={
-            "ejercicio": st.column_config.SelectboxColumn("Ejercicio", options=nombres, required=True, width="medium"),
-            "repeticiones": st.column_config.NumberColumn("Reps", min_value=0, max_value=1000, step=1, required=True),
-            "kg": st.column_config.NumberColumn("Kg", min_value=0.0, max_value=1000.0, step=0.5),
-            "rpe": st.column_config.NumberColumn("RPE", min_value=1.0, max_value=10.0, step=0.5),
-        })
+    tabla = _editor_series(_plantilla_series(st.session_state.get("repetir", False)),
+                           f"series_{st.session_state.get('repetir', False)}", nombres)
 
     if st.button("Guardar sesión", type="primary", width="stretch"):
         sesion = SesionNueva(fecha, hora, duracion, nombre.strip() or None, notas.strip() or None)
         errores = [f"Sesión: {e}" for e in errores_sesion(sesion)]
-        series = []
-        filas = tabla.dropna(how="all")
-        if filas.empty:
+        series, errs = _leer_series(tabla, ids)
+        errores += errs
+        if not series and not errs:
             errores.append("Añade al menos una serie.")
-        for i, r in enumerate(filas.itertuples(index=False), 1):
-            if vacio(r.ejercicio) or vacio(r.repeticiones):
-                errores.append(f"Fila {i}: faltan el ejercicio o las repeticiones.")
-                continue
-            s = SerieNueva(int(ids[r.ejercicio]), 1, int(r.repeticiones),
-                           None if vacio(r.kg) else float(r.kg), None if vacio(r.rpe) else float(r.rpe))
-            errores += [f"Fila {i}: {e}" for e in errores_serie(s)]
-            series.append(s)
         if errores:
             for e in errores:
                 st.error(e)
             return
         try:
-            consultas.crear_sesion(uid(), sesion, numerar_series(series))
+            consultas.crear_sesion(uid(), sesion, series)
         except consultas.SesionDuplicada:
             st.error("Ya tienes una sesión con la misma fecha, hora y nombre. Cambia la hora o el nombre, "
                      "o búscala en **Historial**.")
@@ -273,48 +286,105 @@ def _marcas(desde, hasta) -> dict:
     return marcas
 
 
+def _mensaje_hecho(r, res) -> None:
+    if res.motivo == "futuro":
+        st.error(f"Este entreno es para el {r.fecha:%d/%m/%Y}: podrás marcarlo como hecho ese día.")
+        return
+    if res.series_registradas:
+        aviso(f"Entreno hecho: {res.series_registradas} series registradas en la sesión «{r.titulo}».")
+    elif res.motivo == "sin_plan":
+        aviso("Marcado como hecho. No tenía series planificadas, así que no se ha registrado ninguna: "
+              "añádelas en «Series planificadas» y pulsa «Registrar series».")
+    elif res.motivo is None:
+        aviso("Entreno hecho: sus series ya estaban registradas.")
+    else:
+        aviso("Marcado como hecho.")
+    st.rerun()
+
+
+def _plan_de_entreno(r, nombres, ids) -> None:
+    if pd.notna(r.id_sesion):
+        st.caption("💪 Ya registrado como sesión. Para corregir sus series, borra la sesión en "
+                   "**Historial** y vuelve a pulsar «Registrar series».")
+        return
+    plan = consultas.series_planificadas(uid(), r.id_evento)
+    with st.expander(f"📋 Series planificadas ({len(plan)})"):
+        with st.form(f"form_plan_{r.id_evento}"):
+            tabla = _editor_series(plan if len(plan) else _series_vacias(), f"plan_{r.id_evento}", nombres)
+            if st.form_submit_button("Guardar plan"):
+                series, errs = _leer_series(tabla, ids)
+                for e in errs:
+                    st.error(e)
+                if not errs:
+                    consultas.guardar_series_planificadas(uid(), r.id_evento, series)
+                    aviso(f"Plan guardado: {len(series)} series en «{r.titulo}».")
+                    st.rerun()
+
+
 def _detalle_dia(dia):
     st.subheader(f"{dia:%d/%m/%Y}")
+    hoy = date.today()
     ses = consultas.historial(uid(), dia, dia)
     for r in ses.itertuples():
         st.write(f"💪 **{r.nombre_objetivo or 'Sesión'}** — {r.series} series" + (f" · 🏆 {r.records}" if r.records else ""))
     evs = consultas.eventos(uid(), dia, dia)
+    if len(evs):
+        cat = consultas.catalogo_ejercicios(uid())
+        nombres, ids = cat["nombre"].tolist(), dict(zip(cat["nombre"], cat["id_ejercicio"]))
     for r in evs.itertuples():
         hora = f"{r.hora:%H:%M} · " if r.hora else ""
-        st.write(f"{TIPOS_EVENTO[r.tipo]} — {hora}**{r.titulo}** · {ESTADOS_EVENTO[r.estado]}")
+        plan = f" · 📋 {r.series_plan} series" if r.tipo == "entreno" and r.series_plan else ""
+        st.write(f"{TIPOS_EVENTO[r.tipo]} — {hora}**{r.titulo}** · {ESTADOS_EVENTO[r.estado]}{plan}")
+        futuro = r.fecha > hoy
+        ayuda = f"Podrás marcarlo el {r.fecha:%d/%m}." if futuro else None
         c1, c2, c3 = st.columns(3)
-        if r.estado != "hecho" and c1.button("✅ Hecho", key=f"ev_ok_{r.id_evento}", width="stretch"):
-            consultas.cambiar_estado_evento(uid(), r.id_evento, "hecho")
-            st.rerun()
+        registrar = (r.estado == "hecho" and r.tipo == "entreno" and pd.isna(r.id_sesion) and r.series_plan)
+        if r.estado != "hecho" or registrar:
+            etiqueta = "💪 Registrar series" if registrar else "✅ Hecho"
+            if c1.button(etiqueta, key=f"ev_ok_{r.id_evento}", width="stretch", disabled=futuro, help=ayuda):
+                _mensaje_hecho(r, consultas.marcar_hecho(uid(), r.id_evento, hoy))
         if r.estado != "cancelado" and c2.button("❌ Cancelar", key=f"ev_no_{r.id_evento}", width="stretch"):
             consultas.cambiar_estado_evento(uid(), r.id_evento, "cancelado")
             st.rerun()
         if r.estado != "pendiente" and c3.button("↩️ Pendiente", key=f"ev_pe_{r.id_evento}", width="stretch"):
             consultas.cambiar_estado_evento(uid(), r.id_evento, "pendiente")
             st.rerun()
+        if r.tipo == "entreno":
+            _plan_de_entreno(r, nombres, ids)
         if st.checkbox("Quiero borrar este evento", key=f"ev_conf_{r.id_evento}"):
             if st.button("Borrar definitivamente", key=f"ev_del_{r.id_evento}"):
                 consultas.borrar_evento(uid(), r.id_evento)
                 st.rerun()
+        st.divider()
     if not len(ses) and not len(evs):
         st.caption("Nada este día.")
 
 
 def _form_evento(dia):
+    cat = consultas.catalogo_ejercicios(uid())
+    nombres, ids = cat["nombre"].tolist(), dict(zip(cat["nombre"], cat["id_ejercicio"]))
+    copiar = st.toggle("Copiar los ejercicios de mi última sesión", key="repetir_plan")
     with st.form("form_evento", clear_on_submit=True):
         titulo = st.text_input("Título *", placeholder="p. ej. Pierna pesada, Carrera 10K…")
         c1, c2 = st.columns(2)
         tipo = c1.selectbox("Tipo", list(TIPOS_EVENTO), format_func=TIPOS_EVENTO.get)
         fecha = c2.date_input("Fecha", value=dia, format="DD/MM/YYYY")
         hora = st.time_input("Hora (opcional)", value=None, step=900)
+        st.markdown("**Series planificadas** (solo para *Entreno*). Al marcarlo como hecho se registrarán solas.")
+        tabla = _editor_series(_plantilla_series(copiar), f"plan_nuevo_{copiar}", nombres)
         if st.form_submit_button("Añadir al calendario", type="primary"):
             ev = EventoNuevo(titulo, tipo, fecha, hora)
-            if errs := errores_evento(ev):
+            series, errs_series = _leer_series(tabla, ids)
+            errs = errores_evento(ev) + errs_series
+            if series and tipo != "entreno":
+                errs.append("Las series solo se pueden planificar en eventos de tipo Entreno.")
+            if errs:
                 for e in errs:
                     st.error(e)
             else:
-                consultas.crear_evento(uid(), ev)
-                aviso(f"Añadido al calendario: {titulo.strip()} ({fecha:%d/%m/%Y}).")
+                consultas.crear_evento(uid(), ev, series)
+                extra = f" con {len(series)} series planificadas" if series else ""
+                aviso(f"Añadido al calendario: {titulo.strip()} ({fecha:%d/%m/%Y}){extra}.")
                 st.rerun()
 
 
