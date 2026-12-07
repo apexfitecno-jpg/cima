@@ -28,10 +28,10 @@ def uid() -> str:
 def pantalla_login():
     st.title("⛰️ CIMA")
     st.caption("Mide tus entrenos y mejora hasta llegar a la cima.")
-    with st.form("login"):
+    with st.form("form_login"):
         email = st.text_input("Email", autocomplete="email")
         pw = st.text_input("Contraseña", type="password", autocomplete="current-password")
-        if st.form_submit_button("Entrar", type="primary", use_container_width=True):
+        if st.form_submit_button("Entrar", type="primary", width="stretch"):
             if not email or not pw:
                 st.error("Escribe tu email y tu contraseña.")
             elif err := auth.iniciar_sesion(email, pw):
@@ -44,7 +44,7 @@ def pantalla_login():
 def pantalla_crear_perfil():
     st.title("Bienvenido/a 👋")
     st.write("Antes de empezar, completa tu perfil. Solo el nombre es obligatorio.")
-    with st.form("perfil_nuevo"):
+    with st.form("form_perfil_nuevo"):
         nombre = st.text_input("Nombre *")
         st.text_input("Email", value=st.session_state.email, disabled=True)
         fnac = st.date_input("Fecha de nacimiento (opcional)", value=None,
@@ -71,7 +71,7 @@ def pagina_inicio():
     if len(h):
         st.subheader("Últimas sesiones")
         st.dataframe(h[["fecha", "nombre_objetivo", "series", "volumen_kg", "records"]].head(5),
-                     hide_index=True, use_container_width=True,
+                     hide_index=True, width="stretch",
                      column_config={"fecha": "Fecha", "nombre_objetivo": "Sesión", "series": "Series",
                                     "volumen_kg": st.column_config.NumberColumn("Volumen (kg)", format="%.0f"),
                                     "records": "Récords"})
@@ -112,7 +112,7 @@ def pagina_registrar():
 
     st.markdown("**Series** — una fila por serie; se numeran solas. Deja *kg* vacío si es peso corporal.")
     tabla = st.data_editor(
-        _plantilla_series(cat), num_rows="dynamic", use_container_width=True, hide_index=True,
+        _plantilla_series(cat), num_rows="dynamic", width="stretch", hide_index=True,
         key=f"series_{st.session_state.get('repetir', False)}",
         column_config={
             "ejercicio": st.column_config.SelectboxColumn("Ejercicio", options=nombres, required=True, width="medium"),
@@ -121,7 +121,7 @@ def pagina_registrar():
             "rpe": st.column_config.NumberColumn("RPE", min_value=1.0, max_value=10.0, step=0.5),
         })
 
-    if st.button("Guardar sesión", type="primary", use_container_width=True):
+    if st.button("Guardar sesión", type="primary", width="stretch"):
         sesion = SesionNueva(fecha, hora, duracion, nombre.strip() or None, notas.strip() or None)
         errores = [f"Sesión: {e}" for e in errores_sesion(sesion)]
         series = []
@@ -167,7 +167,7 @@ def pagina_historial():
             if r.notas:
                 st.caption(r.notas)
             s = consultas.series_de_sesion(uid(), r.id_sesion)
-            st.dataframe(s, hide_index=True, use_container_width=True, column_config={
+            st.dataframe(s, hide_index=True, width="stretch", column_config={
                 "ejercicio": "Ejercicio", "numero_serie": "Nº", "repeticiones": "Reps", "kg": "Kg",
                 "rpe": "RPE", "es_record": st.column_config.CheckboxColumn("Récord")})
             if st.checkbox("Quiero borrar esta sesión", key=f"conf_{r.id_sesion}"):
@@ -197,7 +197,7 @@ def pagina_progreso():
             c2.metric("Desde el inicio", f"{p['kg_max'].iloc[-1]:g} kg",
                       f"{p['kg_max'].iloc[-1] - p['kg_max'].iloc[0]:+g} kg")
         st.line_chart(p.set_index("fecha")[["kg_max"]].rename(columns={"kg_max": "Kg máximo"}))
-    st.dataframe(p, hide_index=True, use_container_width=True, column_config={
+    st.dataframe(p, hide_index=True, width="stretch", column_config={
         "fecha": "Fecha", "kg_max": "Kg máx.", "volumen_kg": st.column_config.NumberColumn("Volumen", format="%.0f"),
         "record": st.column_config.CheckboxColumn("Récord")})
 
@@ -222,11 +222,11 @@ def pagina_importar():
     c1.metric("Filas", v.filas_totales)
     c2.metric("Listas para importar", v.filas_validas)
     c3.metric("Con problemas", v.filas_totales - v.filas_validas)
-    st.dataframe(df.head(50), hide_index=True, use_container_width=True)
+    st.dataframe(df.head(50), hide_index=True, width="stretch")
     if v.problemas:
         st.warning("Estas filas **no** se importarán. Corrígelas en el archivo y vuelve a subirlo "
                    "(lo ya importado no se duplicará).")
-        st.dataframe(pd.DataFrame([p.__dict__ for p in v.problemas]), hide_index=True, use_container_width=True,
+        st.dataframe(pd.DataFrame([p.__dict__ for p in v.problemas]), hide_index=True, width="stretch",
                      column_config={"fila": "Fila", "problema": "Problema", "solucion": "Cómo resolverlo"})
     if not v.sesiones:
         return
@@ -243,7 +243,7 @@ def pagina_perfil():
     p = st.session_state.perfil
     if url := archivos.url_temporal(p.get("foto")):
         st.image(url, width=120)
-    with st.form("perfil"):
+    with st.form("form_perfil"):
         nombre = st.text_input("Nombre *", value=p["nombre"])
         st.text_input("Email", value=p["email"], disabled=True)
         fnac = st.date_input("Fecha de nacimiento", value=p.get("fecha_nacimiento"),
@@ -271,7 +271,7 @@ def pagina_perfil():
             st.rerun()
 
     with st.expander("Cambiar contraseña"):
-        with st.form("pw"):
+        with st.form("form_pw"):
             n1 = st.text_input("Nueva contraseña", type="password", autocomplete="new-password")
             n2 = st.text_input("Repítela", type="password", autocomplete="new-password")
             if st.form_submit_button("Cambiar"):
@@ -297,7 +297,7 @@ def main():
     with st.sidebar:
         st.write(f"**{st.session_state.perfil['nombre']}**")
         st.caption(st.session_state.email)
-        if st.button("Cerrar sesión", use_container_width=True):
+        if st.button("Cerrar sesión", width="stretch"):
             auth.cerrar_sesion()
             st.rerun()
 
