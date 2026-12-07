@@ -39,3 +39,9 @@ contenido en **Settings → Secrets**. Python **3.12**.
 - Hacer administrador a alguien: Supabase → SQL Editor →
   `insert into app_admin select id from auth.users where email = 'correo@ejemplo.com';`
 - Añadir ejercicios al catálogo: Supabase → Table Editor → `ejercicio`.
+
+## Publicar cambios
+Cada `git push` a `main` actualiza la app en Streamlit Cloud. Streamlit Cloud, sin
+embargo, no recarga los módulos de `src/` si solo cambia el código: la app mezclaría
+versiones y fallaría. Por eso, en cada publicación se actualiza la línea
+"Publicado: …" de `requirements.txt`, lo que obliga a un reinicio completo.
