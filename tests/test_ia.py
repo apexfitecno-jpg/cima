@@ -46,3 +46,15 @@ def test_demostracion_siempre_marcada_y_valida():
     assert ia.interpretar('{"grasa_estimada_pct": %s, "comentario": "x"}' % r["grasa_estimada_pct"])["grasa_estimada_pct"] == 18.0
     r["comentario"] = "cambiado"
     assert ia.resultado_demostracion()["comentario"].startswith("🧪")   # devuelve copias, no se altera
+
+
+def test_gemini_sin_clave_no_llama():
+    try:
+        ia.analizar_gemini(b"", b"", "", None)
+    except ia.IANoConfigurada:
+        return
+    raise AssertionError("debía avisar de que la IA no está configurada")
+
+
+def test_clasificacion_de_errores():
+    assert ia._es("429 RESOURCE_EXHAUSTED quota", "quota") and not ia._es("ok", "quota")

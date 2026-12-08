@@ -757,7 +757,11 @@ def _bloque_suscribirse():
 def _bloque_analisis(hoy):
     usados = consultas.analisis_del_mes(uid(), hoy)
     clave = opcional("ANTHROPIC_API_KEY")
-    demo = not clave
+    clave_gemini = opcional("GEMINI_API_KEY")
+    proveedor = "claude" if clave else ("gemini" if clave_gemini else None)
+    demo = proveedor is None
+    if proveedor == "gemini":
+        st.caption("Análisis con la IA de Google (Gemini, nivel gratuito).")
     if demo:
         st.info("🧪 **Modo demostración**: la IA no está activada, así que el análisis devuelve un "
                 "**resultado de ejemplo** (no analiza tus fotos de verdad). Todo lo demás funciona igual.")
@@ -767,9 +771,14 @@ def _bloque_analisis(hoy):
         frontal = c1.file_uploader("Foto frontal", type=["jpg", "jpeg", "png", "webp"])
         lateral = c2.file_uploader("Foto lateral", type=["jpg", "jpeg", "png", "webp"])
         peso = st.number_input("Peso hoy (kg, opcional)", min_value=30.0, max_value=300.0, step=0.1, value=None)
-        texto_acepto = ("Acepto que estas fotos se guarden en mi carpeta privada." if demo else
-                        "Acepto que estas fotos se guarden en mi carpeta privada y se envíen a la IA "
-                        "(Anthropic) solo para hacer este análisis.")
+        texto_acepto = {
+            None: "Acepto que estas fotos se guarden en mi carpeta privada.",
+            "claude": "Acepto que estas fotos se guarden en mi carpeta privada y se envíen a la IA "
+                      "(Anthropic) solo para hacer este análisis.",
+            "gemini": "Acepto que estas fotos se guarden en mi carpeta privada y se envíen a la IA de Google "
+                      "(Gemini, nivel gratuito). Sé que en ese nivel Google puede usar lo enviado para mejorar "
+                      "sus productos y que personas revisoras pueden verlo.",
+        }[proveedor]
         acepto = st.checkbox(texto_acepto)
         if st.form_submit_button("Analizar", type="primary", width="stretch"):
             if not (frontal and lateral):
@@ -792,7 +801,19 @@ def _bloque_analisis(hoy):
                     f"objetivo: {ev['objetivo']}" if ev.get("objetivo") else ""] if x) or "sin datos adicionales"
                 with st.spinner("Analizando tus fotos…"):
                     try:
-                        res = ia.analizar(frontal.getvalue(), lateral.getvalue(), contexto, clave)
+                        if proveedor == "claude":
+                            res = ia.analizar(frontal.getvalue(), lateral.getvalue(), contexto, clave)
+                        else:
+                            res = ia.analizar_gemini(frontal.getvalue(), lateral.getvalue(), contexto,
+                                                     clave_gemini, opcional("GEMINI_MODEL"))
+                    except ia.IALimite:
+                        st.error("Se ha alcanzado el límite gratuito de la IA. No se ha guardado nada; "
+                                 "prueba de nuevo dentro de un rato.")
+                        return
+                    except ia.IARegion:
+                        st.error("Google no permite usar su IA gratuita desde esta región. "
+                                 "No se ha guardado nada.")
+                        return
                     except Exception:  # noqa: BLE001 — no se muestran detalles técnicos ni la clave
                         st.error("La IA no ha podido analizar las fotos ahora mismo. No se ha guardado nada; "
                                  "prueba de nuevo en unos minutos.")

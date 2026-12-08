@@ -91,3 +91,55 @@ EJEMPLO_DEMO = {
 
 def resultado_demostracion() -> dict:
     return dict(EJEMPLO_DEMO)
+
+
+# ------------------------------------------------------------------ Gemini (nivel gratuito de Google)
+# Se prueban en orden; el primero disponible en la cuenta se usa. GEMINI_MODEL (Secrets) lo fuerza.
+MODELOS_GEMINI = ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-2.5-flash"]
+
+
+class IALimite(RuntimeError):
+    """Se ha agotado la cuota gratuita (o hay demasiadas peticiones seguidas)."""
+
+
+class IARegion(RuntimeError):
+    """El proveedor no permite el uso gratuito desde esta región."""
+
+
+def _es(texto: str, *claves: str) -> bool:
+    t = texto.lower()
+    return any(c in t for c in claves)
+
+
+def analizar_gemini(frontal: bytes, lateral: bytes, contexto: str, api_key: str | None,
+                    modelo: str | None = None) -> dict:
+    if not api_key:
+        raise IANoConfigurada
+    from google import genai
+    from google.genai import types
+    cliente = genai.Client(api_key=api_key)
+    partes = []
+    for nombre, datos in (("frontal", frontal), ("lateral", lateral)):
+        b64, tipo = preparar_foto(datos)
+        partes.append(f"Foto {nombre}:")
+        partes.append(types.Part.from_bytes(data=base64.standard_b64decode(b64), mime_type=tipo))
+    partes.append(f"Datos de la persona: {contexto}")
+    config = types.GenerateContentConfig(system_instruction=INSTRUCCIONES, max_output_tokens=2048,
+                                         response_mime_type="application/json", temperature=0.3)
+    ultimo_error: Exception | None = None
+    for m in ([modelo] if modelo else MODELOS_GEMINI):
+        try:
+            r = cliente.models.generate_content(model=m, contents=partes, config=config)
+            return interpretar(r.text or "")
+        except Exception as e:  # noqa: BLE001 — se clasifica sin mostrar detalles ni la clave
+            txt = str(e)
+            if _es(txt, "location", "region", "country", "not supported in your"):
+                raise IARegion from None
+            if _es(txt, "not found", "404", "is not supported for generatecontent", "unknown model"):
+                ultimo_error = e
+                continue            # ese modelo no existe en esta cuenta: probar el siguiente
+            if _es(txt, "429", "quota", "resource_exhausted", "rate"):
+                ultimo_error = IALimite()
+                continue            # puede que otro modelo tenga cuota libre
+            raise
+    raise ultimo_error if isinstance(ultimo_error, IALimite) else RuntimeError("Ningún modelo disponible")

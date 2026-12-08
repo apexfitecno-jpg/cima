@@ -59,7 +59,9 @@
 - [x] Stripe (modo prueba): producto ApexFit PRO 9,99 €/mes, Payment Link, portal (cancelar al final del periodo), webhook
 - [x] Secreto STRIPE_WEBHOOK_SECRET en Supabase (la clave secreta de Stripe no hace falta)
 - [x] Modo demostración del análisis IA (sin clave): resultado de EJEMPLO marcado «🧪 Demostración», sin coste
-- [ ] (Opcional) Clave de la API de Claude para el análisis real: decisión del usuario, no quiere pagar por ahora
+- [x] Análisis IA con Gemini (nivel gratuito de Google) si hay GEMINI_API_KEY; Claude si hay ANTHROPIC_API_KEY; si no, demostración
+- [ ] Usuario: crear clave gratuita en Google AI Studio y ponerla en Streamlit → Secrets (GEMINI_API_KEY)
+- [ ] Probar un análisis real con Gemini (posibles restricciones del nivel gratuito en la UE)
 - [x] Pago de prueba de principio a fin: suscripción activa guardada desde Stripe (tras dar permiso a service_role)
 - [ ] Antes de cobrar de verdad: alta como vendedor, IVA/facturas (gestor), pasar Stripe a modo real
 - [ ] Opcional: protección de contraseñas filtradas (aviso del asesor de Supabase)
