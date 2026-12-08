@@ -72,6 +72,17 @@ def pantalla_login():
                         st.session_state.pop("perfil", None)
                         st.rerun()
 
+    st.divider()
+    st.markdown("#### Qué puedes hacer en " + NOMBRE_APP)
+    c1, c2 = st.columns(2)
+    c1.markdown("🏋️ **Entreno**  \nRegistra cada serie, ve tu progreso y bate tus récords.")
+    c2.markdown("⛰️ **La montaña**  \nCada 10 kg levantados suman 1 m: del Valle a la Cima.")
+    c1.markdown("🗓️ **Agenda**  \nPlanifica entrenos, objetivos y eventos en tu calendario.")
+    c2.markdown("👥 **Social**  \nSigue a otros, comparte sesiones y apúntate a quedadas.")
+    c1.markdown("💙 **Salud**  \nCalcula tus calorías y macros y registra tus comidas.")
+    c2.markdown("🏅 **Logros**  \nDesbloquea logros a medida que avanzas.")
+    st.caption("⭐ Con ApexFit Pro: análisis corporal con IA a partir de tus fotos.")
+
 
 def pantalla_crear_perfil():
     st.title("Bienvenido/a 👋")
