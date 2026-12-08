@@ -95,6 +95,8 @@ def resultado_demostracion() -> dict:
 
 # ------------------------------------------------------------------ Gemini (nivel gratuito de Google)
 # Nombres de reserva por si no se puede pedir la lista a Google. GEMINI_MODEL (Secrets) fuerza uno.
+TIEMPO_MAXIMO_S = 80   # tiempo total para probar modelos antes de rendirse
+
 MODELOS_GEMINI = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
 _EXCLUIR = ("image", "tts", "audio", "live", "embedding", "vision-", "thinking-exp", "learnlm", "veo", "imagen")
 
@@ -170,7 +172,8 @@ def analizar_gemini(frontal: bytes, lateral: bytes, contexto: str, api_key: str 
         raise IANoConfigurada
     from google import genai
     from google.genai import types
-    cliente = genai.Client(api_key=api_key)
+    # Límite de 40 s por petición: sin él, una llamada colgada deja la página cargando sin fin.
+    cliente = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=40_000))
     partes = []
     for nombre, datos in (("frontal", frontal), ("lateral", lateral)):
         b64, tipo = preparar_foto(datos)
@@ -182,10 +185,14 @@ def analizar_gemini(frontal: bytes, lateral: bytes, contexto: str, api_key: str 
     import logging
     import time
     log = logging.getLogger("apexfit.ia")
-    candidatos = [modelo] if modelo else modelos_disponibles(cliente)[:6]
+    candidatos = [modelo] if modelo else modelos_disponibles(cliente)[:4]
     hubo_saturacion = hubo_limite = False
+    inicio = time.monotonic()
     for m in candidatos:
         for intento in range(2):       # un reintento corto si el modelo está saturado
+            if time.monotonic() - inicio > TIEMPO_MAXIMO_S:   # no dejar al usuario esperando más de ~1,5 min
+                log.warning("Gemini: tiempo máximo agotado")
+                raise IASaturada
             try:
                 r = cliente.models.generate_content(model=m, contents=partes, config=config)
                 log.warning("Gemini: análisis hecho con %s", m)
@@ -197,14 +204,15 @@ def analizar_gemini(frontal: bytes, lateral: bytes, contexto: str, api_key: str 
                 if _es(txt, "api key not valid", "api_key_invalid", "permission_denied", "invalid api key",
                        "unauthenticated", "401", "403"):
                     raise IAClaveInvalida from None
-                if _es(txt, "503", "unavailable", "overloaded", "high demand", "500", "internal"):
+                if _es(txt, "503", "unavailable", "overloaded", "high demand", "500", "internal",
+                       "timeout", "timed out", "deadline", "504"):
                     hubo_saturacion = True
                     log.warning("Gemini: %s saturado (intento %d)", m, intento + 1)
                     if intento == 0:
                         time.sleep(2)
                         continue
                     break
-                if _es(txt, "429", "quota", "resource_exhausted", "rate"):
+                if _es(txt, "429", "quota", "resource_exhausted", "rate limit", "rate_limit"):
                     hubo_limite = True
                     log.warning("Gemini: %s sin cuota gratuita", m)
                     break

@@ -99,10 +99,11 @@ def _con_cliente(monkeypatch, fallos, disponibles=CUENTA):
     import types as t
     falso = _ClienteFalso(fallos, disponibles)
     genai = t.ModuleType("google.genai")
-    genai.Client = lambda api_key: falso
+    genai.Client = lambda api_key, http_options=None: falso
     tipos = t.ModuleType("google.genai.types")
     tipos.Part = type("Part", (), {"from_bytes": staticmethod(lambda data, mime_type: b"")})
     tipos.GenerateContentConfig = lambda **kw: kw
+    tipos.HttpOptions = lambda **kw: kw
     genai.types = tipos
     google = t.ModuleType("google")
     google.genai = genai
@@ -150,3 +151,33 @@ def test_si_no_se_puede_listar_usa_los_de_reserva(monkeypatch):
     falso.list = lambda: (_ for _ in ()).throw(RuntimeError("sin permiso"))
     ia.analizar_gemini(_foto(), _foto(), "", "clave")
     assert falso.llamadas == [ia.MODELOS_GEMINI[0]]
+
+
+def test_tiempo_de_espera_cuenta_como_saturacion(monkeypatch):
+    falso = _con_cliente(monkeypatch, {"gemini-4.0-flash": "ReadTimeout: timed out"})
+    assert ia.analizar_gemini(_foto(), _foto(), "", "clave")["comentario"] == "ok"
+    assert falso.llamadas[-1] == "gemini-4.0-flash-lite"
+
+
+def test_no_espera_mas_del_tiempo_maximo(monkeypatch):
+    import itertools
+    reloj = itertools.count(0, 50)          # cada consulta del reloj avanza 50 s
+    monkeypatch.setattr("time.monotonic", lambda: next(reloj))
+    falso = _con_cliente(monkeypatch, {m: "503 UNAVAILABLE" for m in ia.ordenar_modelos(CUENTA)})
+    try:
+        ia.analizar_gemini(_foto(), _foto(), "", "clave")
+    except ia.IASaturada:
+        assert len(falso.llamadas) < 4     # se rinde pronto en vez de probar todos los modelos
+        return
+    raise AssertionError("debía rendirse al pasar el tiempo máximo")
+
+
+def test_un_404_de_generateContent_no_se_confunde_con_limite(monkeypatch):
+    msg = "404 models/x is not found for API version v1beta, or is not supported for generateContent"
+    _con_cliente(monkeypatch, {m: msg for m in ia.ordenar_modelos(CUENTA)})
+    try:
+        ia.analizar_gemini(_foto(), _foto(), "", "clave")
+    except ia.IALimite:
+        raise AssertionError("un modelo inexistente no es falta de cuota") from None
+    except RuntimeError:
+        return

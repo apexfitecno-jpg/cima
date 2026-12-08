@@ -1,5 +1,5 @@
 # Python 3.12 (Streamlit Cloud → Advanced settings). Versiones probadas en el despliegue del 07/12/2026.
-# Publicado: 2026-12-08 16:05 — cambiar esta línea en cada publicación obliga a reiniciar la app (ver README).
+# Publicado: 2026-12-08 19:52 (análisis IA: límite de espera)
 streamlit==1.68.0
 sqlalchemy==2.0.59
 psycopg[binary]==3.3.9

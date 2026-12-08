@@ -822,7 +822,7 @@ def _bloque_analisis(hoy):
                     f"altura {ev['altura_cm']:g} cm" if ev.get("altura_cm") else "",
                     f"edad {ev['edad']}" if ev.get("edad") else "", f"sexo {ev['sexo']}" if ev.get("sexo") else "",
                     f"objetivo: {ev['objetivo']}" if ev.get("objetivo") else ""] if x) or "sin datos adicionales"
-                with st.spinner("Analizando tus fotos…"):
+                with st.spinner("Analizando tus fotos… suele tardar entre 15 y 60 segundos."):
                     try:
                         if proveedor == "claude":
                             res = ia.analizar(frontal.getvalue(), lateral.getvalue(), contexto, clave)
