@@ -1,12 +1,13 @@
 // CIMA · Recibe los avisos de Stripe y mantiene al día la tabla `suscripcion`.
 //
-// Secretos necesarios (Supabase → Edge Functions → Secrets):
-//   STRIPE_SECRET_KEY      clave secreta de Stripe (sk_test_… en pruebas)
+// Secreto necesario (Supabase → Edge Functions → Secrets):
 //   STRIPE_WEBHOOK_SECRET  secreto de firma del webhook (whsec_…)
+// No necesita la clave secreta de Stripe: todos los datos vienen en los propios avisos.
 // SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los pone Supabase automáticamente.
 //
 // Eventos que hay que activar en Stripe:
 //   checkout.session.completed, customer.subscription.updated, customer.subscription.deleted
+//   (opcional: customer.subscription.created)
 //
 // Debe desplegarse SIN verificación JWT (Stripe no envía un token de Supabase); la seguridad
 // la da la firma de Stripe, que se comprueba antes de hacer nada.
@@ -14,7 +15,8 @@
 import Stripe from "npm:stripe@17";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "");
+// La clave de API no se usa: solo se verifican firmas, que no llaman a Stripe.
+const stripe = new Stripe("sk_sin_uso");
 const cryptoProvider = Stripe.createSubtleCryptoProvider();
 const db = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -71,10 +73,22 @@ Deno.serve(async (req) => {
       case "checkout.session.completed": {
         const s = evento.data.object;
         if (s.mode !== "subscription" || !s.subscription || !UUID.test(s.client_reference_id ?? "")) break;
-        const sub = await stripe.subscriptions.retrieve(String(s.subscription));
-        await guardar(s.client_reference_id, sub);
+        // Alta: activa sin fecha de fin; la fija el siguiente aviso de la suscripción (renovación o cancelación).
+        // Solo inserta: un aviso repetido nunca reactiva una suscripción ya cancelada.
+        const { error } = await db.from("suscripcion").upsert({
+          id_usuario: s.client_reference_id,
+          plan: "pro",
+          fecha_inicio: fecha(s.created),
+          fecha_fin: null,
+          precio: s.amount_total != null ? s.amount_total / 100 : null,
+          estado: "activa",
+          stripe_customer_id: typeof s.customer === "string" ? s.customer : s.customer?.id,
+          stripe_subscription_id: String(s.subscription),
+        }, { onConflict: "stripe_subscription_id", ignoreDuplicates: true });
+        if (error) throw new Error(`No se pudo guardar la suscripción: ${error.message}`);
         break;
       }
+      case "customer.subscription.created":
       case "customer.subscription.updated":
       case "customer.subscription.deleted": {
         const sub = evento.data.object;
