@@ -30,3 +30,8 @@ $PSQL -c "create database cima_pro"
 $PSQL -d cima_pro -f tests/db/auth_stub.sql
 $PSQL -d cima_pro -f db/schema.sql
 $PSQL -d cima_pro -f tests/db/test_pro.sql
+# Resumen de sesiones antiguas en una base limpia
+$PSQL -c "create database cima_resumen"
+$PSQL -d cima_resumen -f tests/db/auth_stub.sql
+$PSQL -d cima_resumen -f db/schema.sql
+$PSQL -d cima_resumen -f tests/db/test_resumen.sql

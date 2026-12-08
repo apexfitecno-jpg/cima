@@ -118,16 +118,24 @@ def borrar_sesion(uid, id_sesion: int) -> bool:
 
 
 def historial(uid, desde=None, hasta=None) -> pd.DataFrame:
+    """Sesiones propias. Las de más de 3 meses están resumidas: sin series, pero con kg y récords."""
     with solo_lectura(uid) as c:
         return _df(c.execute(text("""
             select se.id_sesion, se.fecha, se.hora_inicio, se.nombre_objetivo, se.duracion_min, se.notas,
-                   count(v.id_serie) as series,
-                   coalesce(sum(v.repeticiones * v.kg), 0) as volumen_kg,
-                   count(*) filter (where v.es_record) as records
-            from sesion se left join v_serie v using (id_sesion)
+                   (se.resumida_en is not null) as resumida,
+                   (select count(*) from serie s where s.id_sesion = se.id_sesion) as series,
+                   coalesce((select sum(v.volumen_kg) from v_ejercicio_sesion v where v.id_sesion = se.id_sesion), 0)
+                       as volumen_kg,
+                   case when se.resumida_en is null
+                        then (select count(*) from v_serie v where v.id_sesion = se.id_sesion and v.es_record)
+                        else (select count(*) from v_ejercicio_sesion v where v.id_sesion = se.id_sesion and v.es_record)
+                   end as records,
+                   (select string_agg(distinct v.grupo_muscular, ', ') from v_ejercicio_sesion v
+                     where v.id_sesion = se.id_sesion) as grupos
+            from sesion se
             where se.id_usuario = :u
               and (cast(:d as date) is null or se.fecha >= :d) and (cast(:h as date) is null or se.fecha <= :h)
-            group by se.id_sesion order by se.fecha desc, se.hora_inicio desc nulls last"""),
+            order by se.fecha desc, se.hora_inicio desc nulls last"""),
             {"u": str(uid), "d": desde, "h": hasta}).mappings().all())
 
 
@@ -139,20 +147,28 @@ def series_de_sesion(uid, id_sesion: int) -> pd.DataFrame:
             {"s": id_sesion, "u": str(uid)}).mappings().all())
 
 
+def resumen_de_sesion(uid, id_sesion: int) -> pd.DataFrame:
+    """Lo que queda de una sesión resumida: por ejercicio, peso máximo y kg movidos."""
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select ejercicio, grupo_muscular, kg_max, volumen_kg, es_record from v_ejercicio_sesion
+            where id_sesion = :s and id_usuario = :u order by ejercicio"""),
+            {"s": id_sesion, "u": str(uid)}).mappings().all())
+
+
 def progreso_ejercicio(uid, id_ejercicio: int) -> pd.DataFrame:
     with solo_lectura(uid) as c:
         return _df(c.execute(text("""
-            select fecha, max(kg) as kg_max, sum(repeticiones * coalesce(kg,0)) as volumen_kg,
-                   bool_or(es_record) as record
-            from v_serie where id_ejercicio = :e and id_usuario = :u group by fecha order by fecha"""),
+            select fecha, max(kg_max) as kg_max, sum(volumen_kg) as volumen_kg, bool_or(es_record) as record
+            from v_ejercicio_sesion where id_ejercicio = :e and id_usuario = :u group by fecha order by fecha"""),
             {"e": id_ejercicio, "u": str(uid)}).mappings().all())
 
 
 def ejercicios_usados(uid) -> pd.DataFrame:
     with solo_lectura(uid) as c:
         return _df(c.execute(text("""
-            select id_ejercicio, ejercicio as nombre, count(*) as series
-            from v_serie where id_usuario = :u group by 1, 2 order by 3 desc"""),
+            select id_ejercicio, ejercicio as nombre, count(*) as sesiones
+            from v_ejercicio_sesion where id_usuario = :u group by 1, 2 order by 3 desc"""),
             {"u": str(uid)}).mappings().all())
 
 
@@ -339,11 +355,15 @@ def feed(uid, limite: int = 30) -> pd.DataFrame:
 
 
 def series_compartidas(uid, id_sesion: int) -> pd.DataFrame:
+    """Series de una sesión compartida; si está resumida, su resumen por ejercicio."""
     with solo_lectura(uid) as c:
         return _df(c.execute(text("""
             select e.nombre as ejercicio, s.numero_serie, s.repeticiones, s.kg
-            from serie s join ejercicio e using (id_ejercicio)
-            where s.id_sesion = :s order by e.nombre, s.numero_serie"""), {"s": id_sesion}).mappings().all())
+            from serie s join ejercicio e using (id_ejercicio) where s.id_sesion = :s
+            union all
+            select e.nombre, null, null, r.kg_max
+            from sesion_ejercicio_resumen r join ejercicio e using (id_ejercicio) where r.id_sesion = :s
+            order by 1, 2 nulls last"""), {"s": id_sesion}).mappings().all())
 
 
 def publicar(uid, texto: str | None, foto: str | None, id_sesion: int | None) -> int:
@@ -463,14 +483,12 @@ NOMBRE_SESION_RAPIDA = "Entreno de hoy"
 
 
 def datos_montana(uid) -> tuple[float, set]:
-    """Volumen total (reps × kg) y días con series, solo del propio usuario."""
+    """Volumen total (reps × kg) y días entrenados, contando también las sesiones resumidas."""
     with solo_lectura(uid) as c:
-        vol = c.execute(text("""select coalesce(sum(s.repeticiones * s.kg), 0) from serie s
-                                join sesion se using (id_sesion) where se.id_usuario = :u"""),
+        vol = c.execute(text("select coalesce(sum(volumen_kg), 0) from v_ejercicio_sesion where id_usuario = :u"),
                         {"u": str(uid)}).scalar()
-        dias = set(c.execute(text("""select distinct se.fecha from sesion se
-                                     where se.id_usuario = :u and exists (select 1 from serie s
-                                     where s.id_sesion = se.id_sesion)"""), {"u": str(uid)}).scalars())
+        dias = set(c.execute(text("select distinct fecha from v_ejercicio_sesion where id_usuario = :u"),
+                             {"u": str(uid)}).scalars())
         return float(vol or 0), dias
 
 
@@ -483,8 +501,8 @@ def ultima_y_record(uid, id_ejercicio: int) -> dict:
                    (select s.kg from serie s join sesion se using (id_sesion)
                     where se.id_usuario = :u and s.id_ejercicio = :e
                     order by se.fecha desc, s.id_serie desc limit 1) as ult_kg,
-                   (select max(s.kg) from serie s join sesion se using (id_sesion)
-                    where se.id_usuario = :u and s.id_ejercicio = :e) as record"""),
+                   (select max(kg_max) from v_ejercicio_sesion
+                    where id_usuario = :u and id_ejercicio = :e) as record"""),
             {"u": str(uid), "e": id_ejercicio}).mappings().one()
         return {k: (float(v) if v is not None and k != "ult_reps" else v) for k, v in r.items()}
 
@@ -492,8 +510,8 @@ def ultima_y_record(uid, id_ejercicio: int) -> dict:
 def registrar_serie_rapida(uid, id_ejercicio: int, reps: int, kg: float | None, rpe: float | None, hoy) -> bool:
     """Añade una serie a la sesión «Entreno de hoy» (la crea si no existe). Devuelve True si es récord."""
     with como_usuario(uid) as c:
-        record_previo = c.execute(text("""select max(s.kg) from serie s join sesion se using (id_sesion)
-                                          where se.id_usuario = :u and s.id_ejercicio = :e"""),
+        record_previo = c.execute(text("""select max(kg_max) from v_ejercicio_sesion
+                                          where id_usuario = :u and id_ejercicio = :e"""),
                                   {"u": str(uid), "e": id_ejercicio}).scalar()
         sid = c.execute(text("""
             insert into sesion (id_usuario, fecha, hora_inicio, nombre_objetivo)

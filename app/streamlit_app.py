@@ -219,16 +219,28 @@ def pagina_historial():
         st.info("No hay sesiones en estas fechas.")
         return
     st.caption(f"{len(h)} sesiones · toca una para ver sus series")
+    st.caption("Las sesiones de más de 3 meses se resumen solas 📦: se guardan los ejercicios, el peso máximo "
+               "y los kg movidos, y se borran las series y repeticiones.")
     for r in h.itertuples():
-        titulo = f"{r.fecha:%d/%m/%Y} · {r.nombre_objetivo or 'Sesión'} · {r.series} series" + \
+        detalle = "📦 resumida" if r.resumida else f"{r.series} series"
+        titulo = f"{r.fecha:%d/%m/%Y} · {r.nombre_objetivo or 'Sesión'} · {detalle}" + \
                  (f" · 🏆 {r.records}" if r.records else "")
         with st.expander(titulo):
+            if r.grupos:
+                st.caption(f"Grupos: {r.grupos} · {_miles(r.volumen_kg)} kg movidos")
             if r.notas:
                 st.caption(r.notas)
-            s = consultas.series_de_sesion(uid(), r.id_sesion)
-            st.dataframe(s, hide_index=True, width="stretch", column_config={
-                "ejercicio": "Ejercicio", "numero_serie": "Nº", "repeticiones": "Reps", "kg": "Kg",
-                "rpe": "RPE", "es_record": st.column_config.CheckboxColumn("Récord")})
+            if r.resumida:
+                s = consultas.resumen_de_sesion(uid(), r.id_sesion)
+                st.dataframe(s, hide_index=True, width="stretch", column_config={
+                    "ejercicio": "Ejercicio", "grupo_muscular": "Grupo", "kg_max": "Kg máx.",
+                    "volumen_kg": st.column_config.NumberColumn("Kg movidos", format="%.0f"),
+                    "es_record": st.column_config.CheckboxColumn("Récord")})
+            else:
+                s = consultas.series_de_sesion(uid(), r.id_sesion)
+                st.dataframe(s, hide_index=True, width="stretch", column_config={
+                    "ejercicio": "Ejercicio", "numero_serie": "Nº", "repeticiones": "Reps", "kg": "Kg",
+                    "rpe": "RPE", "es_record": st.column_config.CheckboxColumn("Récord")})
             if st.checkbox("Quiero borrar esta sesión", key=f"conf_{r.id_sesion}"):
                 if st.button("Borrar definitivamente", key=f"del_{r.id_sesion}", type="secondary"):
                     consultas.borrar_sesion(uid(), r.id_sesion)
@@ -949,7 +961,8 @@ def _muro():
                 st.image(url, width="stretch")
             if pd.notna(r.id_sesion):
                 nombre = r.sesion_nombre or "Sesión"
-                with st.expander(f"💪 {nombre} · {r.sesion_fecha:%d/%m/%Y} · {r.sesion_series} series"):
+                detalle = f"{r.sesion_series} series" if r.sesion_series else "resumen"
+                with st.expander(f"💪 {nombre} · {r.sesion_fecha:%d/%m/%Y} · {detalle}"):
                     st.dataframe(consultas.series_compartidas(uid(), int(r.id_sesion)), hide_index=True,
                                  width="stretch", column_config={"ejercicio": "Ejercicio", "numero_serie": "Nº",
                                                                  "repeticiones": "Reps", "kg": "Kg"})

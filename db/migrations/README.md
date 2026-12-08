@@ -11,8 +11,10 @@
 | 7 | logros | `006_logros.sql` |
 | 8 | pro_stripe | `007_pro_stripe.sql` |
 | 9 | permiso_webhook_suscripcion | `008_permiso_webhook.sql` |
+| 10 | resumen_sesiones | `009_resumen_sesiones.sql` |
+| 11 | programar_resumen_diario | `010_programar_resumen.sql` (pg_cron, solo en Supabase) |
 
-`db/schema.sql` refleja siempre el estado final (1 + 3 + 4 + 5 + 6 + 7 + 8 + 9) para crear una base nueva.
+`db/schema.sql` refleja siempre el estado final (la tarea de pg_cron se crea aparte con 010) (1 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10) para crear una base nueva.
 Cada cambio futuro: nuevo archivo `NNN_descripcion.sql` aquí + actualizar `schema.sql`.
 
 Función de Supabase `stripe-webhook`: código en `supabase/functions/stripe-webhook/index.ts` (desplegada sin verificación JWT; la seguridad es la firma de Stripe).

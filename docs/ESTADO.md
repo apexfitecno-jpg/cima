@@ -50,6 +50,9 @@
 - [x] Pantalla de entrada con pestaña «Crear cuenta» (registro libre)
 - [x] CLAUDE.md / AGENTS.md: instrucciones para que la IA modifique y publique la app
 
+- [x] Resumen automático diario de sesiones de más de 3 meses (pg_cron en Supabase). Pruebas BD: 5 bloques superados
+- [x] Borrar análisis corporales (con sus fotos)
+
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
 - [x] Usuario: cerrar sesión y volver a entrar

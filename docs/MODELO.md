@@ -56,3 +56,11 @@
   si se queda vacía).
 - No incluido: «Entrenando ahora» y gimnasios por ubicación (fuera del modelo; necesitarían ubicación
   y estado en vivo). Análisis corporal con IA: pendiente de un servicio de pago.
+
+## Resumen automático de sesiones (08/12/2026, decisión del usuario)
+- Cada noche (pg_cron, 03:30 UTC) las sesiones de **más de 3 meses** se resumen: se conserva la sesión
+  (fecha, hora, nombre, duración, notas) y, en `sesion_ejercicio_resumen`, por cada ejercicio el **peso
+  máximo** y los **kg movidos**. Se borran sus series (repeticiones, nº de serie, RPE) y las series
+  planificadas de eventos de más de 3 meses.
+- `v_ejercicio_sesion` une detalle y resumen: montaña, progreso, récords y logros dan los mismos valores.
+- Antes de resumir se conceden los logros ya cumplidos, para que nadie los pierda.
