@@ -872,6 +872,13 @@ def _bloque_analisis(hoy):
                 if r.demo and pd.notna(r.grasa_estimada_pct):
                     st.metric("Grasa estimada (ejemplo)", f"{r.grasa_estimada_pct:g} %")
                 st.write(r.comentario_ia)
+                if st.checkbox("Quiero borrar este análisis", key=f"an_conf_{r.id_analisis}"):
+                    st.caption("Se borrarán el análisis y sus dos fotos. No se puede deshacer.")
+                    if st.button("Borrar definitivamente", key=f"an_del_{r.id_analisis}"):
+                        for ruta in consultas.borrar_analisis(uid(), int(r.id_analisis)):
+                            archivos.borrar(ruta)
+                        aviso("Análisis borrado.", logros=False)
+                        st.rerun()
         st.caption("Estimación visual orientativa hecha por IA; no es una medición ni un consejo médico.")
 
 

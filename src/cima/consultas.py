@@ -646,3 +646,12 @@ def historial_analisis(uid) -> pd.DataFrame:
         return _df(c.execute(text("""select id_analisis, fecha, foto_frontal, foto_lateral, grasa_estimada_pct,
                                      medidas, comentario_ia from analisis_corporal where id_usuario = :u
                                      order by fecha desc, id_analisis desc"""), {"u": str(uid)}).mappings().all())
+
+
+def borrar_analisis(uid, id_analisis: int) -> list[str]:
+    """Borra un análisis propio y devuelve las rutas de sus fotos (para borrarlas del almacenamiento)."""
+    with como_usuario(uid) as c:
+        r = c.execute(text("""delete from analisis_corporal where id_analisis = :a and id_usuario = :u
+                              returning foto_frontal, foto_lateral"""),
+                      {"a": id_analisis, "u": str(uid)}).first()
+        return [x for x in (r or []) if x]

@@ -52,4 +52,18 @@ select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
 select pg_temp.ok(not interno.es_pro(auth.uid()), 'al cancelar deja de ser Pro');
 select pg_temp.ok((select count(*) from analisis_corporal) = 20, 'pero conserva sus análisis anteriores');
 reset role;
+-- Borrar análisis: cada uno solo los suyos (misma sentencia que consultas.borrar_analisis)
+insert into auth.users values ('00000000-0000-0000-0000-0000000000b2','prueba_beto@ejemplo.test');
+insert into public.usuario (id_usuario,nombre,email) values ('00000000-0000-0000-0000-0000000000b2','Prueba Beto','prueba_beto@ejemplo.test');
+set role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000000b2');
+delete from analisis_corporal where id_analisis = (select min(id_analisis) from analisis_corporal)
+  and id_usuario = '00000000-0000-0000-0000-0000000000b2';
+delete from analisis_corporal;
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+select pg_temp.ok((select count(*) from analisis_corporal) = 20, 'Beto no puede borrar los análisis de Ana');
+delete from analisis_corporal where id_analisis = (select min(id_analisis) from analisis_corporal)
+  and id_usuario = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.ok((select count(*) from analisis_corporal) = 19, 'Ana borra su propio análisis');
+reset role;
 \echo '=== PRUEBAS PRO SUPERADAS ==='
