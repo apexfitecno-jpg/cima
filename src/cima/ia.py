@@ -106,6 +106,21 @@ class IARegion(RuntimeError):
     """El proveedor no permite el uso gratuito desde esta región."""
 
 
+class IAClaveInvalida(RuntimeError):
+    """La clave de la IA no es válida o no tiene permiso."""
+
+
+def registrar_error(e: Exception, *secretos: str | None) -> str:
+    """Escribe el motivo técnico en el registro del servidor (sin claves) y devuelve un código corto."""
+    import logging
+    texto = f"{type(e).__name__}: {e}"
+    for sec in secretos:
+        if sec:
+            texto = texto.replace(sec, "***")
+    logging.getLogger("apexfit.ia").error("Fallo de la IA -> %s", texto[:800])
+    return type(e).__name__
+
+
 def _es(texto: str, *claves: str) -> bool:
     t = texto.lower()
     return any(c in t for c in claves)
@@ -135,6 +150,9 @@ def analizar_gemini(frontal: bytes, lateral: bytes, contexto: str, api_key: str 
             txt = str(e)
             if _es(txt, "location", "region", "country", "not supported in your"):
                 raise IARegion from None
+            if _es(txt, "api key not valid", "api_key_invalid", "permission_denied", "invalid api key",
+                   "unauthenticated", "401", "403"):
+                raise IAClaveInvalida from None
             if _es(txt, "not found", "404", "is not supported for generatecontent", "unknown model"):
                 ultimo_error = e
                 continue            # ese modelo no existe en esta cuenta: probar el siguiente

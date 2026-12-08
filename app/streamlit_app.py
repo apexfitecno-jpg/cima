@@ -814,9 +814,14 @@ def _bloque_analisis(hoy):
                         st.error("Google no permite usar su IA gratuita desde esta región. "
                                  "No se ha guardado nada.")
                         return
-                    except Exception:  # noqa: BLE001 — no se muestran detalles técnicos ni la clave
+                    except ia.IAClaveInvalida:
+                        st.error("La clave de la IA no es válida. Revisa GEMINI_API_KEY en Streamlit → Secrets "
+                                 "(debe estar completa y entre comillas). No se ha guardado nada.")
+                        return
+                    except Exception as e:  # noqa: BLE001 — el detalle va al registro, nunca la clave
+                        codigo = ia.registrar_error(e, clave, clave_gemini)
                         st.error("La IA no ha podido analizar las fotos ahora mismo. No se ha guardado nada; "
-                                 "prueba de nuevo en unos minutos.")
+                                 f"prueba de nuevo en unos minutos. (Código: {codigo})")
                         return
             medidas = {"peso_kg": peso} if peso else {}
             if demo:

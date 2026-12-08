@@ -58,3 +58,10 @@ def test_gemini_sin_clave_no_llama():
 
 def test_clasificacion_de_errores():
     assert ia._es("429 RESOURCE_EXHAUSTED quota", "quota") and not ia._es("ok", "quota")
+
+
+def test_registrar_error_no_filtra_la_clave(caplog):
+    import logging
+    with caplog.at_level(logging.ERROR):
+        codigo = ia.registrar_error(ValueError("fallo con clave AIzaSECRETA123"), "AIzaSECRETA123")
+    assert codigo == "ValueError" and "AIzaSECRETA123" not in caplog.text and "***" in caplog.text
