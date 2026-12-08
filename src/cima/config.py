@@ -53,6 +53,14 @@ def ajustes() -> Ajustes:
     return Ajustes(url, valores["SUPABASE_URL"], valores["SUPABASE_PUBLISHABLE_KEY"])
 
 
+# Enlaces PÚBLICOS de Stripe (no son secretos; cualquiera los ve al pagar). Se pueden
+# sustituir desde los Secrets de Streamlit, por ejemplo al pasar del modo prueba al real.
+PUBLICOS = {
+    "STRIPE_PAYMENT_LINK": "https://buy.stripe.com/test_bJebJ3ek0aw216m9TNdjO00",
+    "STRIPE_PORTAL_LINK": "https://billing.stripe.com/p/login/test_bJebJ3ek0aw216m9TNdjO00",
+}
+
+
 def opcional(nombre: str) -> str | None:
     """Ajustes que pueden faltar sin romper la app (pagos e IA): devuelve None si no están."""
     try:
@@ -61,4 +69,6 @@ def opcional(nombre: str) -> str | None:
     except ImportError:
         pass
     v = _leer(nombre)
-    return v.strip() if v and v.strip() and "xxxx" not in v else None
+    if v and v.strip() and "xxxx" not in v:
+        return v.strip()
+    return PUBLICOS.get(nombre)
