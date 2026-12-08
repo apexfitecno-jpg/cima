@@ -94,8 +94,42 @@ def resultado_demostracion() -> dict:
 
 
 # ------------------------------------------------------------------ Gemini (nivel gratuito de Google)
-# Se prueban en orden; el primero disponible en la cuenta se usa. GEMINI_MODEL (Secrets) lo fuerza.
-MODELOS_GEMINI = ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-2.5-flash"]
+# Nombres de reserva por si no se puede pedir la lista a Google. GEMINI_MODEL (Secrets) fuerza uno.
+MODELOS_GEMINI = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+_EXCLUIR = ("image", "tts", "audio", "live", "embedding", "vision-", "thinking-exp", "learnlm", "veo", "imagen")
+
+
+def _version(nombre: str) -> tuple:
+    import re as _re
+    n = _re.search(r"(\d+(?:\.\d+)?)", nombre)
+    return (float(n.group(1)) if n else 0.0,)
+
+
+def ordenar_modelos(nombres: list[str]) -> list[str]:
+    """De los modelos de la cuenta, se queda con los «flash» de texto+imagen y los ordena:
+    primero los estables más nuevos, luego los «lite» (más disponibles) y al final los preview."""
+    limpios = []
+    for n in nombres:
+        n = n.split("/")[-1]
+        if "flash" not in n or any(x in n for x in _EXCLUIR):
+            continue
+        limpios.append(n)
+    def clave(n):
+        return ("preview" in n or "exp" in n, "lite" in n, "latest" not in n, tuple(-v for v in _version(n)), n)
+    return sorted(dict.fromkeys(limpios), key=clave)
+
+
+def modelos_disponibles(cliente) -> list[str]:
+    try:
+        nombres = []
+        for m in cliente.models.list():
+            acciones = getattr(m, "supported_actions", None) or []
+            if acciones and "generateContent" not in acciones:
+                continue
+            nombres.append(m.name)
+        return ordenar_modelos(nombres) or MODELOS_GEMINI
+    except Exception:  # noqa: BLE001 — si no se puede listar, se usan los de reserva
+        return MODELOS_GEMINI
 
 
 class IALimite(RuntimeError):
@@ -145,12 +179,16 @@ def analizar_gemini(frontal: bytes, lateral: bytes, contexto: str, api_key: str 
     partes.append(f"Datos de la persona: {contexto}")
     config = types.GenerateContentConfig(system_instruction=INSTRUCCIONES, max_output_tokens=2048,
                                          response_mime_type="application/json", temperature=0.3)
+    import logging
     import time
-    ultimo_error: Exception | None = None
-    for m in ([modelo] if modelo else MODELOS_GEMINI):
+    log = logging.getLogger("apexfit.ia")
+    candidatos = [modelo] if modelo else modelos_disponibles(cliente)[:6]
+    hubo_saturacion = hubo_limite = False
+    for m in candidatos:
         for intento in range(2):       # un reintento corto si el modelo está saturado
             try:
                 r = cliente.models.generate_content(model=m, contents=partes, config=config)
+                log.warning("Gemini: análisis hecho con %s", m)
                 return interpretar(r.text or "")
             except Exception as e:  # noqa: BLE001 — se clasifica sin mostrar detalles ni la clave
                 txt = str(e)
@@ -159,19 +197,23 @@ def analizar_gemini(frontal: bytes, lateral: bytes, contexto: str, api_key: str 
                 if _es(txt, "api key not valid", "api_key_invalid", "permission_denied", "invalid api key",
                        "unauthenticated", "401", "403"):
                     raise IAClaveInvalida from None
-                if _es(txt, "not found", "404", "is not supported for generatecontent", "unknown model"):
-                    ultimo_error = e
-                    break               # ese modelo no existe en esta cuenta: siguiente modelo
                 if _es(txt, "503", "unavailable", "overloaded", "high demand", "500", "internal"):
-                    ultimo_error = IASaturada()
+                    hubo_saturacion = True
+                    log.warning("Gemini: %s saturado (intento %d)", m, intento + 1)
                     if intento == 0:
                         time.sleep(2)
-                        continue        # reintentar el mismo modelo una vez
-                    break               # sigue saturado: probar otro modelo
+                        continue
+                    break
                 if _es(txt, "429", "quota", "resource_exhausted", "rate"):
-                    ultimo_error = IALimite()
-                    break               # puede que otro modelo tenga cuota libre
+                    hubo_limite = True
+                    log.warning("Gemini: %s sin cuota gratuita", m)
+                    break
+                if _es(txt, "not found", "404", "is not supported", "unknown model", "invalid_argument"):
+                    log.warning("Gemini: %s no disponible (%s)", m, type(e).__name__)
+                    break
                 raise
-    if isinstance(ultimo_error, (IALimite, IASaturada)):
-        raise ultimo_error
-    raise RuntimeError("Ningún modelo de Gemini disponible")
+    if hubo_saturacion:
+        raise IASaturada
+    if hubo_limite:
+        raise IALimite
+    raise RuntimeError(f"Ningún modelo de Gemini disponible (probados: {', '.join(candidatos)})")
