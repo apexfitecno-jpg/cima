@@ -4,7 +4,7 @@ App web para medir tus entrenos y mejorar hasta llegar a la cima.
 Streamlit + Supabase (PostgreSQL, Auth y Storage) + SQLAlchemy.
 
 ## Qué hace la versión 1
-- Inicio de sesión con cuentas creadas por el administrador (registro por invitación).
+- Registro libre e inicio de sesión (Supabase Auth).
 - Perfil con foto (bucket privado de Supabase).
 - Registrar sesiones con sus series (opción de copiar la última sesión).
 - Historial con detalle por sesión y récords calculados automáticamente.
@@ -47,8 +47,7 @@ Copia `.streamlit/secrets.toml.example` como `.streamlit/secrets.toml` y rellén
 contenido en **Settings → Secrets**. Python **3.12**.
 
 ## Administración
-- Crear una cuenta: Supabase → Authentication → Users → **Add user → Create new user**
-  (marca *Auto Confirm User*). La persona cambia la contraseña en *Mi perfil*.
+- Las cuentas se crean desde la propia app (pestaña «Crear cuenta»).
 - Hacer administrador a alguien: Supabase → SQL Editor →
   `insert into app_admin select id from auth.users where email = 'correo@ejemplo.com';`
 - Añadir ejercicios al catálogo: Supabase → Table Editor → `ejercicio`.

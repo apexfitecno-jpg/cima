@@ -37,17 +37,40 @@ def uid() -> str:
 def pantalla_login():
     st.title(f"⛰️ {NOMBRE_APP}")
     st.caption("Mide tus entrenos y mejora hasta llegar a la cima.")
-    with st.form("form_login"):
-        email = st.text_input("Email", autocomplete="email")
-        pw = st.text_input("Contraseña", type="password", autocomplete="current-password")
-        if st.form_submit_button("Entrar", type="primary", width="stretch"):
-            if not email or not pw:
-                st.error("Escribe tu email y tu contraseña.")
-            elif err := auth.iniciar_sesion(email, pw):
-                st.error(err)
-            else:
-                st.rerun()
-    st.info("El acceso es por invitación. Si no tienes cuenta, pídesela al administrador.")
+    entrar, crear = st.tabs(["Entrar", "Crear cuenta"])
+    with entrar:
+        with st.form("form_login"):
+            email = st.text_input("Email", autocomplete="email")
+            pw = st.text_input("Contraseña", type="password", autocomplete="current-password")
+            if st.form_submit_button("Entrar", type="primary", width="stretch"):
+                if not email or not pw:
+                    st.error("Escribe tu email y tu contraseña.")
+                elif err := auth.iniciar_sesion(email, pw):
+                    st.error(err)
+                else:
+                    st.rerun()
+    with crear:
+        with st.form("form_registro"):
+            nombre = st.text_input("Nombre *", autocomplete="given-name")
+            email_n = st.text_input("Email *", autocomplete="email")
+            pw1 = st.text_input("Contraseña * (mínimo 8 caracteres)", type="password", autocomplete="new-password")
+            pw2 = st.text_input("Repite la contraseña *", type="password", autocomplete="new-password")
+            if st.form_submit_button("Crear cuenta", type="primary", width="stretch"):
+                if not nombre.strip():
+                    st.error("Escribe tu nombre.")
+                elif pw1 != pw2:
+                    st.error("Las contraseñas no coinciden.")
+                else:
+                    err, confirmar = auth.registrar(email_n, pw1)
+                    if err:
+                        st.error(err)
+                    elif confirmar:
+                        st.success("Cuenta creada. Te hemos enviado un email: abre el enlace para confirmarla "
+                                   "y después entra desde la pestaña «Entrar».")
+                    else:
+                        consultas.guardar_perfil(uid(), nombre, st.session_state.email, None, None)
+                        st.session_state.pop("perfil", None)
+                        st.rerun()
 
 
 def pantalla_crear_perfil():

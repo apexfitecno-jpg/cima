@@ -47,6 +47,9 @@
       Supabase (firma verificada), Pro automático; análisis corporal con IA (consentimiento, fotos
       reducidas, tope 20/mes en la base). Migración 008. Pruebas: 23 Python + 51 BD
 
+- [x] Pantalla de entrada con pestaña «Crear cuenta» (registro libre)
+- [x] CLAUDE.md / AGENTS.md: instrucciones para que la IA modifique y publique la app
+
 ## Pendiente
 - [ ] Decisiones del usuario (ver abajo)
 - [x] Usuario: cerrar sesión y volver a entrar
@@ -70,6 +73,6 @@
 - "Récord (sí/no)" se calcula (vista `v_serie`), no se guarda.
 - Administradores en la tabla `app_admin`, gestionable solo desde el panel de Supabase.
 
-- Por defecto (sin respuesta del usuario): registro solo por invitación; V1 = entrenamiento;
+- Registro LIBRE desde la app (decisión del usuario 08/12/2026; antes era por invitación); V1 = entrenamiento;
   funciones Pro con IA y cobro fuera de la V1.
 - Permisos: cada usuario edita solo sus datos; catálogo y suscripciones solo admin.
