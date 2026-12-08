@@ -58,7 +58,8 @@
 - [ ] Usuario: probar Entreno rápido, la montaña y Salud
 - [x] Stripe (modo prueba): producto ApexFit PRO 9,99 €/mes, Payment Link, portal (cancelar al final del periodo), webhook
 - [x] Secreto STRIPE_WEBHOOK_SECRET en Supabase (la clave secreta de Stripe no hace falta)
-- [ ] Usuario: cuenta en la API de Claude con tope de gasto; secretos en Streamlit
+- [x] Modo demostración del análisis IA (sin clave): resultado de EJEMPLO marcado «🧪 Demostración», sin coste
+- [ ] (Opcional) Clave de la API de Claude para el análisis real: decisión del usuario, no quiere pagar por ahora
 - [x] Pago de prueba de principio a fin: suscripción activa guardada desde Stripe (tras dar permiso a service_role)
 - [ ] Antes de cobrar de verdad: alta como vendedor, IVA/facturas (gestor), pasar Stripe a modo real
 - [ ] Opcional: protección de contraseñas filtradas (aviso del asesor de Supabase)

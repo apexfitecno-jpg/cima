@@ -756,74 +756,91 @@ def _bloque_suscribirse():
 
 def _bloque_analisis(hoy):
     usados = consultas.analisis_del_mes(uid(), hoy)
+    clave = opcional("ANTHROPIC_API_KEY")
+    demo = not clave
+    if demo:
+        st.info("🧪 **Modo demostración**: la IA no está activada, así que el análisis devuelve un "
+                "**resultado de ejemplo** (no analiza tus fotos de verdad). Todo lo demás funciona igual.")
     st.caption(f"Análisis este mes: {usados} de 20.")
-    if not opcional("ANTHROPIC_API_KEY"):
-        st.info("El análisis con IA todavía no está configurado.")
-        return
     with st.form("form_analisis", clear_on_submit=True):
         c1, c2 = st.columns(2)
         frontal = c1.file_uploader("Foto frontal", type=["jpg", "jpeg", "png", "webp"])
         lateral = c2.file_uploader("Foto lateral", type=["jpg", "jpeg", "png", "webp"])
         peso = st.number_input("Peso hoy (kg, opcional)", min_value=30.0, max_value=300.0, step=0.1, value=None)
-        acepto = st.checkbox("Acepto que estas fotos se guarden en mi carpeta privada y se envíen a la IA "
-                             "(Anthropic) solo para hacer este análisis.")
+        texto_acepto = ("Acepto que estas fotos se guarden en mi carpeta privada." if demo else
+                        "Acepto que estas fotos se guarden en mi carpeta privada y se envíen a la IA "
+                        "(Anthropic) solo para hacer este análisis.")
+        acepto = st.checkbox(texto_acepto)
         if st.form_submit_button("Analizar", type="primary", width="stretch"):
             if not (frontal and lateral):
                 st.error("Sube las dos fotos: frontal y lateral.")
                 return
             if not acepto:
-                st.error("Para analizar las fotos necesitas aceptar su envío a la IA.")
+                st.error("Para continuar necesitas aceptar el uso de las fotos.")
                 return
             if usados >= 20:
                 st.error("Has llegado al máximo de 20 análisis este mes.")
                 return
-            ev = consultas.ultima_evaluacion(uid()) or {}
-            contexto = ", ".join(x for x in [
-                f"peso {peso:g} kg" if peso else (f"peso {ev['peso_kg']:g} kg" if ev.get("peso_kg") else ""),
-                f"altura {ev['altura_cm']:g} cm" if ev.get("altura_cm") else "",
-                f"edad {ev['edad']}" if ev.get("edad") else "", f"sexo {ev['sexo']}" if ev.get("sexo") else "",
-                f"objetivo: {ev['objetivo']}" if ev.get("objetivo") else ""] if x) or "sin datos adicionales"
-            with st.spinner("Analizando tus fotos…"):
-                try:
-                    res = ia.analizar(frontal.getvalue(), lateral.getvalue(), contexto, opcional("ANTHROPIC_API_KEY"))
-                except Exception:  # noqa: BLE001 — no se muestran detalles técnicos ni la clave
-                    st.error("La IA no ha podido analizar las fotos ahora mismo. No se ha guardado nada; "
-                             "prueba de nuevo en unos minutos.")
-                    return
-                rutas = []
-                try:
-                    rutas = [archivos.subir_foto_analisis(uid(), f.getvalue()) for f in (frontal, lateral)]
-                    consultas.guardar_analisis(uid(), hoy, rutas[0], rutas[1], res["grasa_estimada_pct"],
-                                               res["comentario"], {"peso_kg": peso} if peso else None)
-                except consultas.NoEsPro:
-                    for r in rutas:
-                        archivos.borrar(r)
-                    st.error("Tu suscripción Pro no está activa.")
-                    return
-                except consultas.LimiteAnalisis:
-                    for r in rutas:
-                        archivos.borrar(r)
-                    st.error("Has llegado al máximo de 20 análisis este mes.")
-                    return
-                except Exception:
-                    for r in rutas:
-                        archivos.borrar(r)
-                    raise
-            aviso("Análisis guardado.", logros=False)
+            if demo:
+                res = ia.resultado_demostracion()
+            else:
+                ev = consultas.ultima_evaluacion(uid()) or {}
+                contexto = ", ".join(x for x in [
+                    f"peso {peso:g} kg" if peso else (f"peso {ev['peso_kg']:g} kg" if ev.get("peso_kg") else ""),
+                    f"altura {ev['altura_cm']:g} cm" if ev.get("altura_cm") else "",
+                    f"edad {ev['edad']}" if ev.get("edad") else "", f"sexo {ev['sexo']}" if ev.get("sexo") else "",
+                    f"objetivo: {ev['objetivo']}" if ev.get("objetivo") else ""] if x) or "sin datos adicionales"
+                with st.spinner("Analizando tus fotos…"):
+                    try:
+                        res = ia.analizar(frontal.getvalue(), lateral.getvalue(), contexto, clave)
+                    except Exception:  # noqa: BLE001 — no se muestran detalles técnicos ni la clave
+                        st.error("La IA no ha podido analizar las fotos ahora mismo. No se ha guardado nada; "
+                                 "prueba de nuevo en unos minutos.")
+                        return
+            medidas = {"peso_kg": peso} if peso else {}
+            if demo:
+                medidas["demo"] = True
+            rutas = []
+            try:
+                rutas = [archivos.subir_foto_analisis(uid(), f.getvalue()) for f in (frontal, lateral)]
+                consultas.guardar_analisis(uid(), hoy, rutas[0], rutas[1], res["grasa_estimada_pct"],
+                                           res["comentario"], medidas or None)
+            except consultas.NoEsPro:
+                for r in rutas:
+                    archivos.borrar(r)
+                st.error("Tu suscripción Pro no está activa.")
+                return
+            except consultas.LimiteAnalisis:
+                for r in rutas:
+                    archivos.borrar(r)
+                st.error("Has llegado al máximo de 20 análisis este mes.")
+                return
+            except Exception:
+                for r in rutas:
+                    archivos.borrar(r)
+                raise
+            aviso("🧪 Análisis de demostración guardado." if demo else "Análisis guardado.", logros=False)
             st.rerun()
 
     hist = consultas.historial_analisis(uid())
     if len(hist):
-        if hist["grasa_estimada_pct"].notna().sum() > 1:
-            st.line_chart(hist.dropna(subset=["grasa_estimada_pct"]).set_index("fecha")["grasa_estimada_pct"],
-                          height=160)
+        hist["demo"] = hist["medidas"].map(lambda m: isinstance(m, dict) and bool(m.get("demo")))
+        reales = hist[~hist["demo"]].dropna(subset=["grasa_estimada_pct"])
+        if len(reales) > 1:   # la gráfica de evolución nunca incluye ejemplos de demostración
+            st.line_chart(reales.set_index("fecha")["grasa_estimada_pct"], height=160)
         for r in hist.itertuples():
-            with st.expander(f"{r.fecha:%d/%m/%Y}" + (f" · ~{r.grasa_estimada_pct:g} % grasa (estimado)"
-                                                     if pd.notna(r.grasa_estimada_pct) else "")):
+            etiqueta = f"{r.fecha:%d/%m/%Y}"
+            if r.demo:
+                etiqueta += " · 🧪 Demostración (ejemplo)"
+            elif pd.notna(r.grasa_estimada_pct):
+                etiqueta += f" · ~{r.grasa_estimada_pct:g} % grasa (estimado)"
+            with st.expander(etiqueta):
                 c1, c2 = st.columns(2)
                 for col, ruta in ((c1, r.foto_frontal), (c2, r.foto_lateral)):
                     if url := archivos.url_temporal(ruta):
                         col.image(url, width="stretch")
+                if r.demo and pd.notna(r.grasa_estimada_pct):
+                    st.metric("Grasa estimada (ejemplo)", f"{r.grasa_estimada_pct:g} %")
                 st.write(r.comentario_ia)
         st.caption("Estimación visual orientativa hecha por IA; no es una medición ni un consejo médico.")
 

@@ -72,3 +72,22 @@ def analizar(frontal: bytes, lateral: bytes, contexto: str, api_key: str | None)
     respuesta = cliente.messages.create(model=MODELO, max_tokens=700, system=INSTRUCCIONES,
                                         messages=[{"role": "user", "content": contenido}])
     return interpretar("".join(b.text for b in respuesta.content if getattr(b, "type", "") == "text"))
+
+
+# ------------------------------------------------------------------ modo demostración
+# Sin ANTHROPIC_API_KEY la app enseña el recorrido completo con un resultado de EJEMPLO,
+# siempre marcado como demostración: no llama a ninguna IA, no cuesta nada y no se
+# presenta como un análisis real de la persona.
+EJEMPLO_DEMO = {
+    "grasa_estimada_pct": 18.0,
+    "comentario": ("🧪 DEMOSTRACIÓN: este es un resultado de ejemplo, no un análisis real de tus fotos. "
+                   "Con la IA activada, aquí verías una estimación orientativa de tu porcentaje de grasa y "
+                   "comentarios sobre postura, simetría y desarrollo muscular por zonas, con una o dos "
+                   "sugerencias de entrenamiento. Por ejemplo: «Postura erguida y hombros nivelados; "
+                   "buen desarrollo de piernas. Para equilibrar, añade trabajo de espalda alta (remos y "
+                   "face pull) dos veces por semana.»"),
+}
+
+
+def resultado_demostracion() -> dict:
+    return dict(EJEMPLO_DEMO)

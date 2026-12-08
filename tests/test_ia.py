@@ -38,3 +38,11 @@ def test_sin_clave_no_llama_a_la_ia():
     except ia.IANoConfigurada:
         return
     raise AssertionError("debía avisar de que la IA no está configurada")
+
+
+def test_demostracion_siempre_marcada_y_valida():
+    r = ia.resultado_demostracion()
+    assert r["comentario"].startswith("🧪 DEMOSTRACIÓN") and "no un análisis real" in r["comentario"]
+    assert ia.interpretar('{"grasa_estimada_pct": %s, "comentario": "x"}' % r["grasa_estimada_pct"])["grasa_estimada_pct"] == 18.0
+    r["comentario"] = "cambiado"
+    assert ia.resultado_demostracion()["comentario"].startswith("🧪")   # devuelve copias, no se altera
