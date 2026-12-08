@@ -598,4 +598,9 @@ revoke all on function interno.limite_analisis() from public, anon, authenticate
 create trigger trg_limite_analisis before insert on public.analisis_corporal
     for each row execute function interno.limite_analisis();
 
+-- Permiso mínimo para la función stripe-webhook (migración 008)
+do $$ begin if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant select, insert, update on public.suscripcion to service_role;
+end if; end $$;
+
 commit;
