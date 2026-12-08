@@ -65,3 +65,65 @@ def test_registrar_error_no_filtra_la_clave(caplog):
     with caplog.at_level(logging.ERROR):
         codigo = ia.registrar_error(ValueError("fallo con clave AIzaSECRETA123"), "AIzaSECRETA123")
     assert codigo == "ValueError" and "AIzaSECRETA123" not in caplog.text and "***" in caplog.text
+
+
+class _ClienteFalso:
+    """Simula Google: el primer modelo saturado, el segundo responde."""
+    def __init__(self, fallos):
+        self.fallos, self.llamadas = fallos, []
+        self.models = self
+
+    def generate_content(self, model, contents, config):
+        self.llamadas.append(model)
+        if model in self.fallos:
+            raise RuntimeError(self.fallos[model])
+        class R:
+            text = '{"grasa_estimada_pct": 14.5, "comentario": "ok"}'
+        return R()
+
+
+def _con_cliente(monkeypatch, fallos):
+    import sys
+    import types as t
+    falso = _ClienteFalso(fallos)
+    genai = t.ModuleType("google.genai")
+    genai.Client = lambda api_key: falso
+    tipos = t.ModuleType("google.genai.types")
+    tipos.Part = type("Part", (), {"from_bytes": staticmethod(lambda data, mime_type: b"")})
+    tipos.GenerateContentConfig = lambda **kw: kw
+    genai.types = tipos
+    google = t.ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", tipos)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    return falso
+
+
+def _foto():
+    buf = io.BytesIO()
+    Image.new("RGB", (50, 50)).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def test_gemini_saturado_pasa_al_siguiente_modelo(monkeypatch):
+    falso = _con_cliente(monkeypatch, {"gemini-flash-latest": "503 UNAVAILABLE high demand"})
+    r = ia.analizar_gemini(_foto(), _foto(), "", "clave")
+    assert r["grasa_estimada_pct"] == 14.5
+    assert falso.llamadas[:3] == ["gemini-flash-latest", "gemini-flash-latest", "gemini-3.8-flash"]
+
+
+def test_gemini_todos_saturados_avisa(monkeypatch):
+    _con_cliente(monkeypatch, {m: "503 UNAVAILABLE" for m in ia.MODELOS_GEMINI})
+    try:
+        ia.analizar_gemini(_foto(), _foto(), "", "clave")
+    except ia.IASaturada:
+        return
+    raise AssertionError("debía avisar de saturación")
+
+
+def test_gemini_modelo_inexistente_se_salta(monkeypatch):
+    falso = _con_cliente(monkeypatch, {"gemini-flash-latest": "404 NOT_FOUND", "gemini-3.8-flash": "404 not found"})
+    assert ia.analizar_gemini(_foto(), _foto(), "", "clave")["comentario"] == "ok"
+    assert falso.llamadas == ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.7-flash"]

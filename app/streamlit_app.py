@@ -814,6 +814,10 @@ def _bloque_analisis(hoy):
                         st.error("Google no permite usar su IA gratuita desde esta región. "
                                  "No se ha guardado nada.")
                         return
+                    except ia.IASaturada:
+                        st.error("La IA gratuita de Google está saturada ahora mismo (mucha demanda). "
+                                 "No se ha guardado nada; vuelve a intentarlo en un minuto.")
+                        return
                     except ia.IAClaveInvalida:
                         st.error("La clave de la IA no es válida. Revisa GEMINI_API_KEY en Streamlit → Secrets "
                                  "(debe estar completa y entre comillas). No se ha guardado nada.")

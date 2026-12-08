@@ -106,6 +106,10 @@ class IARegion(RuntimeError):
     """El proveedor no permite el uso gratuito desde esta región."""
 
 
+class IASaturada(RuntimeError):
+    """Los modelos están saturados en este momento (error 503 de Google)."""
+
+
 class IAClaveInvalida(RuntimeError):
     """La clave de la IA no es válida o no tiene permiso."""
 
@@ -141,23 +145,33 @@ def analizar_gemini(frontal: bytes, lateral: bytes, contexto: str, api_key: str 
     partes.append(f"Datos de la persona: {contexto}")
     config = types.GenerateContentConfig(system_instruction=INSTRUCCIONES, max_output_tokens=2048,
                                          response_mime_type="application/json", temperature=0.3)
+    import time
     ultimo_error: Exception | None = None
     for m in ([modelo] if modelo else MODELOS_GEMINI):
-        try:
-            r = cliente.models.generate_content(model=m, contents=partes, config=config)
-            return interpretar(r.text or "")
-        except Exception as e:  # noqa: BLE001 — se clasifica sin mostrar detalles ni la clave
-            txt = str(e)
-            if _es(txt, "location", "region", "country", "not supported in your"):
-                raise IARegion from None
-            if _es(txt, "api key not valid", "api_key_invalid", "permission_denied", "invalid api key",
-                   "unauthenticated", "401", "403"):
-                raise IAClaveInvalida from None
-            if _es(txt, "not found", "404", "is not supported for generatecontent", "unknown model"):
-                ultimo_error = e
-                continue            # ese modelo no existe en esta cuenta: probar el siguiente
-            if _es(txt, "429", "quota", "resource_exhausted", "rate"):
-                ultimo_error = IALimite()
-                continue            # puede que otro modelo tenga cuota libre
-            raise
-    raise ultimo_error if isinstance(ultimo_error, IALimite) else RuntimeError("Ningún modelo disponible")
+        for intento in range(2):       # un reintento corto si el modelo está saturado
+            try:
+                r = cliente.models.generate_content(model=m, contents=partes, config=config)
+                return interpretar(r.text or "")
+            except Exception as e:  # noqa: BLE001 — se clasifica sin mostrar detalles ni la clave
+                txt = str(e)
+                if _es(txt, "location", "region", "country", "not supported in your"):
+                    raise IARegion from None
+                if _es(txt, "api key not valid", "api_key_invalid", "permission_denied", "invalid api key",
+                       "unauthenticated", "401", "403"):
+                    raise IAClaveInvalida from None
+                if _es(txt, "not found", "404", "is not supported for generatecontent", "unknown model"):
+                    ultimo_error = e
+                    break               # ese modelo no existe en esta cuenta: siguiente modelo
+                if _es(txt, "503", "unavailable", "overloaded", "high demand", "500", "internal"):
+                    ultimo_error = IASaturada()
+                    if intento == 0:
+                        time.sleep(2)
+                        continue        # reintentar el mismo modelo una vez
+                    break               # sigue saturado: probar otro modelo
+                if _es(txt, "429", "quota", "resource_exhausted", "rate"):
+                    ultimo_error = IALimite()
+                    break               # puede que otro modelo tenga cuota libre
+                raise
+    if isinstance(ultimo_error, (IALimite, IASaturada)):
+        raise ultimo_error
+    raise RuntimeError("Ningún modelo de Gemini disponible")
