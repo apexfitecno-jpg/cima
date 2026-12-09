@@ -21,7 +21,7 @@ from cima.reglas import (ESTADOS_EVENTO, TIPOS_EVENTO, EventoNuevo, ObjetivoNuev
                          SesionNueva, errores_evento, errores_objetivo, errores_serie, errores_sesion,
                          estado_objetivo, numerar_series, vacio)
 from cima.reglas import (ACTIVIDAD, OBJETIVOS, calcular_plan, edad_en, errores_evaluacion,  # noqa: E402
-                         montana, normalizar)
+                         montana)
 
 NOMBRE_APP = "ApexFit"   # nombre visible de la app (cámbialo solo aquí)
 st.set_page_config(page_title=NOMBRE_APP, page_icon="⛰️", layout="centered")
@@ -564,19 +564,20 @@ def pagina_entreno():
     with st.container(border=True):
         st.subheader("Nueva serie")
         cat = consultas.catalogo_ejercicios(uid())
-        q = st.text_input("Buscar ejercicio", placeholder=f"Buscar entre {len(cat)} ejercicios",
-                          label_visibility="collapsed")
-        grupos = ["Todos"] + sorted(cat["grupo_muscular"].dropna().unique())
-        grupo = st.pills("Grupo muscular", grupos, default="Todos", label_visibility="collapsed")
-        lista = cat if grupo in (None, "Todos") else cat[cat["grupo_muscular"] == grupo]
-        if q.strip():
-            lista = lista[lista["nombre"].map(normalizar).str.contains(normalizar(q), regex=False)]
-        if not len(lista):
-            st.caption("Sin resultados. Prueba otro nombre.")
-            ej = None
+        # Dos menús desplegables: primero el grupo muscular (opcional) y luego el ejercicio.
+        # El desplegable de ejercicios permite escribir para buscar.
+        grupos = ["Todos los grupos"] + sorted(cat["grupo_muscular"].dropna().unique())
+        c_grupo, c_ej = st.columns([2, 3])
+        grupo = c_grupo.selectbox("Grupo muscular", grupos, key="ej_grupo")
+        lista = cat if grupo == "Todos los grupos" else cat[cat["grupo_muscular"] == grupo]
+        if grupo == "Todos los grupos":
+            etiqueta = {r.nombre: f"{r.nombre} · {r.grupo_muscular}" if pd.notna(r.grupo_muscular) else r.nombre
+                        for r in lista.itertuples()}
         else:
-            ej = st.pills("Ejercicio", lista["nombre"].tolist(), key=f"ej_{grupo}_{normalizar(q)}",
-                          label_visibility="collapsed")
+            etiqueta = {}
+        ej = c_ej.selectbox(f"Ejercicio ({len(lista)})", lista["nombre"].tolist(), index=None,
+                            format_func=lambda n: etiqueta.get(n, n), key=f"ej_{grupo}",
+                            placeholder="Elige o escribe para buscar…")
         if not ej:
             st.caption("Elige un ejercicio para registrar tus repeticiones y kilos.")
         else:
