@@ -104,8 +104,8 @@ def pantalla_crear_perfil():
 
 # =============================================================== páginas
 def pagina_inicio():
-    p = st.session_state.perfil
-    st.title(f"Hola, {p['nombre'].split()[0]} 💪")
+    st.title("Hola de nuevo 💪")
+    st.markdown("#### ¡Mucho ánimo con el entreno de hoy!")
     h = consultas.historial(uid(), desde=date.today() - timedelta(days=30))
     c1, c2, c3 = st.columns(3)
     c1.metric("Sesiones (30 días)", len(h))
