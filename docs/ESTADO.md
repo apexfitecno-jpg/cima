@@ -82,3 +82,16 @@
 - Registro LIBRE desde la app (decisión del usuario 08/12/2026; antes era por invitación); V1 = entrenamiento;
   funciones Pro con IA y cobro fuera de la V1.
 - Permisos: cada usuario edita solo sus datos; catálogo y suscripciones solo admin.
+
+## Objetivos, plan y evaluación (13/12/2026, petición del profesor)
+- Nueva página **Entreno → Objetivo y plan** (`pagina_plan`): 3 objetivos (hipertrofia, resistencia
+  muscular, explosividad), cada uno con plan semanal de 3 sesiones, mesociclo de 8 semanas por fases,
+  RIR por ejercicio y semana, descansos, progresión, descarga y fuentes científicas.
+- El plan se programa en el Calendario (eventos con series planificadas, enlazados con `evento.id_plan`);
+  al marcarlos como hechos se registran como sesión y cuentan para la adherencia.
+- Evaluación cada 2 semanas (`evaluacion_plan`): tests objetivos por objetivo (+1RM estimado automático),
+  sensaciones (mejora, comodidad, fatiga, recuperación) y recomendación: mantener / ajustar / descargar / cambiar.
+- RIR en toda la app (registro rápido, Sesión completa, series planificadas, historial). Se guarda como
+  RPE con la escala de Zourdos (RPE = 10 − RIR), así que los datos antiguos siguen valiendo.
+- Migración 011 aplicada en Supabase (solo añade). Lógica en `src/cima/planes.py`, pruebas en
+  `tests/test_planes.py` y `tests/db/test_plan.sql`.

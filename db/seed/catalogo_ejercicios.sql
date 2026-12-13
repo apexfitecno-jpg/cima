@@ -29,3 +29,18 @@ insert into public.ejercicio (nombre, grupo_muscular) values
   ('Remo en máquina','Cardio'), ('Cinta de correr','Cardio'), ('Bicicleta','Cardio'),
   ('Kettlebell swing','Cardio'), ('Burpees','Cardio')
 on conflict (nombre) do nothing;
+
+-- Ejercicios de potencia y resistencia que usan los planes de entrenamiento (migración 011)
+insert into public.ejercicio (nombre, grupo_muscular, material, nivel_dificultad) values
+  ('Salto con contramovimiento',      'Pierna', 'Sin material',    'principiante'),
+  ('Sentadilla con salto',            'Pierna', 'Sin material',    'intermedio'),
+  ('Salto al cajón',                  'Pierna', 'Cajón',           'intermedio'),
+  ('Salto horizontal',                'Pierna', 'Sin material',    'principiante'),
+  ('Sprint',                          'Cardio', 'Sin material',    'intermedio'),
+  ('Cargada de potencia',             'Espalda','Barra',           'avanzado'),
+  ('Lanzamiento de balón medicinal',  'Pecho',  'Balón medicinal', 'principiante'),
+  ('Flexiones',                       'Pecho',  'Sin material',    'principiante'),
+  ('Flexiones pliométricas',          'Pecho',  'Sin material',    'intermedio'),
+  ('Sentadilla goblet',               'Pierna', 'Mancuerna',       'principiante'),
+  ('Press con mancuernas',            'Hombro', 'Mancuernas',      'principiante')
+on conflict (nombre) do nothing;

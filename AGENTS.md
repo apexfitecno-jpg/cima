@@ -9,6 +9,8 @@ Publicada en https://cima-entrenos.streamlit.app desde la rama `main` de este re
 - `.streamlit/config.toml` — colores y tipografías.
 - `src/cima/consultas.py` — consultas SQL (parametrizadas; cada una con los permisos del usuario).
 - `src/cima/reglas.py` — reglas de negocio y cálculos (montaña, nutrición…).
+- `src/cima/planes.py` — objetivos (hipertrofia, resistencia, explosividad), planes semanales, fases,
+  RIR, tests y reglas de la evaluación del plan, con sus fuentes científicas.
 - `db/schema.sql` y `db/migrations/` — base de datos. **No cambies la base salvo que se pida**;
   si hace falta, crea una migración nueva y aplícala también en Supabase.
 

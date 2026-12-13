@@ -35,3 +35,9 @@ $PSQL -c "create database cima_resumen"
 $PSQL -d cima_resumen -f tests/db/auth_stub.sql
 $PSQL -d cima_resumen -f db/schema.sql
 $PSQL -d cima_resumen -f tests/db/test_resumen.sql
+# Plan de entrenamiento en una base limpia
+$PSQL -c "create database cima_plan"
+$PSQL -d cima_plan -f tests/db/auth_stub.sql
+$PSQL -d cima_plan -f db/schema.sql
+$PSQL -d cima_plan -f db/seed/catalogo_ejercicios.sql
+$PSQL -d cima_plan -f tests/db/test_plan.sql

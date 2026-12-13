@@ -673,3 +673,164 @@ def borrar_analisis(uid, id_analisis: int) -> list[str]:
                               returning foto_frontal, foto_lateral"""),
                       {"a": id_analisis, "u": str(uid)}).first()
         return [x for x in (r or []) if x]
+
+
+# ---------------------------------------------------------------- objetivos y plan de entrenamiento
+def plan_activo(uid) -> dict | None:
+    with solo_lectura(uid) as c:
+        r = c.execute(text("""select id_plan, objetivo, nivel, dias_semana, fecha_inicio, semanas, creado
+                              from plan_entreno where id_usuario = :u and activo"""),
+                      {"u": str(uid)}).mappings().first()
+        return dict(r) if r else None
+
+
+def planes_anteriores(uid) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select id_plan, objetivo, fecha_inicio, fecha_fin, motivo_fin,
+                   (select count(*) from evaluacion_plan ev where ev.id_plan = p.id_plan) as evaluaciones
+            from plan_entreno p where id_usuario = :u and not activo
+            order by fecha_inicio desc, id_plan desc"""), {"u": str(uid)}).mappings().all())
+
+
+def empezar_plan(uid, objetivo: str, nivel: str, dias: list[int], fecha_inicio, semanas: int, hoy) -> int:
+    """Termina el plan activo (si lo hay) y empieza otro, en una sola transacción."""
+    with como_usuario(uid) as c:
+        c.execute(text("""update plan_entreno set activo = false, fecha_fin = greatest(fecha_inicio, :h),
+                                 motivo_fin = coalesce(motivo_fin, 'Cambio a otro plan')
+                          where id_usuario = :u and activo"""), {"u": str(uid), "h": hoy})
+        return c.execute(text("""
+            insert into plan_entreno (id_usuario, objetivo, nivel, dias_semana, fecha_inicio, semanas)
+            values (:u, :o, :n, cast(:d as smallint[]), :f, :s) returning id_plan"""),
+            {"u": str(uid), "o": objetivo, "n": nivel, "d": sorted(set(dias)), "f": fecha_inicio,
+             "s": semanas}).scalar_one()
+
+
+def cambiar_dias_plan(uid, id_plan: int, dias: list[int]) -> None:
+    with como_usuario(uid) as c:
+        c.execute(text("update plan_entreno set dias_semana = cast(:d as smallint[]) where id_plan = :p"),
+                  {"d": sorted(set(dias)), "p": id_plan})
+
+
+def terminar_plan(uid, id_plan: int, motivo: str, hoy) -> None:
+    """Cierra el plan y cancela sus entrenos futuros aún pendientes (los hechos se conservan)."""
+    with como_usuario(uid) as c:
+        c.execute(text("""update plan_entreno set activo = false, fecha_fin = greatest(fecha_inicio, :h),
+                                 motivo_fin = :m where id_plan = :p"""),
+                  {"p": id_plan, "h": hoy, "m": (motivo or "").strip() or None})
+        c.execute(text("""update evento set estado = 'cancelado'
+                          where id_plan = :p and estado = 'pendiente' and fecha > :h"""), {"p": id_plan, "h": hoy})
+
+
+def fechas_programadas(uid, id_plan: int) -> set:
+    with solo_lectura(uid) as c:
+        return {r[0] for r in c.execute(text("select fecha from evento where id_plan = :p"), {"p": id_plan})}
+
+
+def programar_entrenos(uid, id_plan: int, entrenos: list[tuple]) -> int:
+    """entrenos: (fecha, titulo, [SerieNueva]). No duplica fechas ya programadas desde este plan.
+    Todo en una transacción. Devuelve cuántos entrenos se han creado."""
+    n = 0
+    with como_usuario(uid) as c:
+        ya = {r[0] for r in c.execute(text("select fecha from evento where id_plan = :p"), {"p": id_plan})}
+        for fecha, titulo, series in entrenos:
+            if fecha in ya:
+                continue
+            eid = c.execute(text("""insert into evento (id_usuario, titulo, tipo, fecha, estado, id_plan)
+                                    values (:u, :t, 'entreno', :f, 'pendiente', :p) returning id_evento"""),
+                            {"u": str(uid), "t": titulo, "f": fecha, "p": id_plan}).scalar_one()
+            _guardar_plan(c, eid, series)
+            ya.add(fecha)
+            n += 1
+    return n
+
+
+def adherencia_plan(uid, id_plan: int, hoy) -> tuple[int, int]:
+    """(entrenos hechos, entrenos programados) hasta hoy incluido."""
+    with solo_lectura(uid) as c:
+        r = c.execute(text("""select count(*) filter (where estado = 'hecho'), count(*)
+                              from evento where id_plan = :p and fecha <= :h"""),
+                      {"p": id_plan, "h": hoy}).one()
+        return int(r[0]), int(r[1])
+
+
+def proximos_entrenos_plan(uid, id_plan: int, hoy, limite: int = 7) -> pd.DataFrame:
+    with solo_lectura(uid) as c:
+        return _df(c.execute(text("""
+            select id_evento, fecha, titulo, estado from evento
+            where id_plan = :p and fecha >= :h order by fecha limit :l"""),
+            {"p": id_plan, "h": hoy, "l": limite}).mappings().all())
+
+
+def ultimos_kg(uid, nombres: list[str]) -> dict[str, float]:
+    """Carga de la serie más pesada de la última sesión de cada ejercicio (para precargar el plan con
+    cargas reales, nunca inventadas)."""
+    if not nombres:
+        return {}
+    with solo_lectura(uid) as c:
+        filas = c.execute(text("""
+            select distinct on (ej.nombre) ej.nombre, s.kg
+            from serie s join sesion se using (id_sesion) join ejercicio ej using (id_ejercicio)
+            where se.id_usuario = :u and s.kg is not null and ej.nombre = any(:n)
+            order by ej.nombre, se.fecha desc, se.hora_inicio desc nulls last, s.kg desc"""),
+            {"u": str(uid), "n": list(nombres)}).all()
+        return {r[0]: float(r[1]) for r in filas}
+
+
+def mejor_e1rm(uid, nombre_ejercicio: str, desde, hasta) -> float | None:
+    """Mejor 1RM estimado (Epley contando el RIR) en series de hasta 12 repeticiones totales."""
+    with solo_lectura(uid) as c:
+        v = c.execute(text("""
+            select max(s.kg * (1 + (s.repeticiones + coalesce(10 - s.rpe, 0)) / 30.0))
+            from serie s join sesion se using (id_sesion) join ejercicio ej using (id_ejercicio)
+            where se.id_usuario = :u and ej.nombre = :n and se.fecha between :d and :h
+              and s.kg > 0 and s.repeticiones >= 1
+              and s.repeticiones + coalesce(10 - s.rpe, 0) <= 12"""),
+            {"u": str(uid), "n": nombre_ejercicio, "d": desde, "h": hasta}).scalar()
+        return round(float(v), 1) if v is not None else None
+
+
+def series_por_grupo(uid, desde, hasta) -> dict[str, int]:
+    """Series registradas por grupo muscular en un periodo (volumen real)."""
+    with solo_lectura(uid) as c:
+        filas = c.execute(text("""
+            select coalesce(ej.grupo_muscular, 'Otro'), count(*)
+            from serie s join sesion se using (id_sesion) join ejercicio ej using (id_ejercicio)
+            where se.id_usuario = :u and se.fecha between :d and :h group by 1 order by 2 desc"""),
+            {"u": str(uid), "d": desde, "h": hasta}).all()
+        return {r[0]: int(r[1]) for r in filas}
+
+
+def evaluaciones_plan(uid, id_plan: int) -> list[dict]:
+    with solo_lectura(uid) as c:
+        filas = c.execute(text("""
+            select id_evaluacion_plan, fecha, tests, mejora, comodidad, fatiga, recuperacion, decision, comentario
+            from evaluacion_plan where id_plan = :p order by fecha"""), {"p": id_plan}).mappings().all()
+        out = []
+        for r in filas:
+            d = dict(r)
+            d["tests"] = {k: float(v) for k, v in (d["tests"] or {}).items() if v is not None}
+            out.append(d)
+        return out
+
+
+def guardar_evaluacion_plan(uid, id_plan: int, fecha, tests: dict, mejora, comodidad, fatiga,
+                            recuperacion, decision, comentario) -> None:
+    """Una evaluación por plan y día: si ya existe la de ese día, se sustituye."""
+    limpios = {k: float(v) for k, v in tests.items() if v is not None}
+    with como_usuario(uid) as c:
+        c.execute(text("""
+            insert into evaluacion_plan (id_plan, fecha, tests, mejora, comodidad, fatiga, recuperacion,
+                                         decision, comentario)
+            values (:p, :f, cast(:t as jsonb), :me, :co, :fa, :re, :de, :cm)
+            on conflict on constraint evaluacion_plan_unica do update set
+                tests = excluded.tests, mejora = excluded.mejora, comodidad = excluded.comodidad,
+                fatiga = excluded.fatiga, recuperacion = excluded.recuperacion,
+                decision = excluded.decision, comentario = excluded.comentario"""),
+            {"p": id_plan, "f": fecha, "t": json.dumps(limpios), "me": mejora, "co": comodidad,
+             "fa": fatiga, "re": recuperacion, "de": decision, "cm": (comentario or "").strip() or None})
+
+
+def borrar_evaluacion_plan(uid, id_evaluacion_plan: int) -> None:
+    with como_usuario(uid) as c:
+        c.execute(text("delete from evaluacion_plan where id_evaluacion_plan = :e"), {"e": id_evaluacion_plan})

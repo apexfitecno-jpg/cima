@@ -14,7 +14,7 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-from cima import alimentos, archivos, auth, consultas, ia, importar, vista_calendario as vc  # noqa: E402
+from cima import alimentos, archivos, auth, consultas, ia, importar, planes, vista_calendario as vc  # noqa: E402
 from cima.config import opcional  # noqa: E402
 from cima.config import ConfiguracionIncompleta  # noqa: E402
 from cima.reglas import (ESTADOS_EVENTO, TIPOS_EVENTO, EventoNuevo, ObjetivoNuevo, SerieNueva,  # noqa: E402
@@ -106,6 +106,16 @@ def pantalla_crear_perfil():
 def pagina_inicio():
     st.title("Hola de nuevo 💪")
     st.markdown("#### ¡Mucho ánimo con el entreno de hoy!")
+    plan = consultas.plan_activo(uid())
+    if plan:
+        obj = planes.OBJETIVOS[plan["objetivo"]]
+        sem = planes.semana_del_plan(plan["fecha_inicio"], date.today(), plan["semanas"])
+        fase = planes.fase_de_semana(obj, sem, plan["semanas"])
+        st.info(f"{obj.icono} **Plan de {obj.nombre.lower()}** · semana {sem} de {plan['semanas']} "
+                f"(fase {fase.nombre.lower()}). Lo tienes en **Entreno → Objetivo y plan**.")
+    else:
+        st.info("🎯 Aún no tienes un plan. Elige tu objetivo (hipertrofia, resistencia o explosividad) "
+                "en **Entreno → Objetivo y plan**.")
     h = consultas.historial(uid(), desde=date.today() - timedelta(days=30))
     c1, c2, c3 = st.columns(3)
     c1.metric("Sesiones (30 días)", len(h))
@@ -137,7 +147,14 @@ def pagina_inicio():
 
 def _series_vacias() -> pd.DataFrame:
     return pd.DataFrame({"ejercicio": pd.Series(dtype=str), "repeticiones": pd.Series(dtype="Int64"),
-                         "kg": pd.Series(dtype=float), "rpe": pd.Series(dtype=float)})
+                         "kg": pd.Series(dtype=float), "rir": pd.Series(dtype=float)})
+
+
+def _con_rir(s: pd.DataFrame) -> pd.DataFrame:
+    """Las series se guardan con RPE (escala de Zourdos: RPE = 10 − RIR) y se muestran con RIR."""
+    s = s.copy()
+    s["rir"] = (10 - pd.to_numeric(s["rpe"], errors="coerce").astype(float)).clip(lower=0)
+    return s.drop(columns=["rpe"])
 
 
 def _plantilla_series(copiar: bool) -> pd.DataFrame:
@@ -148,7 +165,7 @@ def _plantilla_series(copiar: bool) -> pd.DataFrame:
     if not len(h):
         return _series_vacias()
     s = consultas.series_de_sesion(uid(), int(h.iloc[0]["id_sesion"]))
-    return s[["ejercicio", "repeticiones", "kg", "rpe"]] if len(s) else _series_vacias()
+    return _con_rir(s[["ejercicio", "repeticiones", "kg", "rpe"]]) if len(s) else _series_vacias()
 
 
 def _editor_series(datos: pd.DataFrame, key: str, nombres: list[str]) -> pd.DataFrame:
@@ -158,7 +175,9 @@ def _editor_series(datos: pd.DataFrame, key: str, nombres: list[str]) -> pd.Data
             "ejercicio": st.column_config.SelectboxColumn("Ejercicio", options=nombres, required=True, width="medium"),
             "repeticiones": st.column_config.NumberColumn("Reps", min_value=0, max_value=1000, step=1, required=True),
             "kg": st.column_config.NumberColumn("Kg", min_value=0.0, max_value=1000.0, step=0.5),
-            "rpe": st.column_config.NumberColumn("RPE", min_value=1.0, max_value=10.0, step=0.5),
+            "rir": st.column_config.NumberColumn("RIR", min_value=0.0, max_value=9.0, step=0.5,
+                                                 help="Repeticiones en reserva: las que te quedaban antes del fallo "
+                                                      "(0 = fallo). Opcional."),
         })
 
 
@@ -170,7 +189,7 @@ def _leer_series(tabla: pd.DataFrame, ids: dict) -> tuple[list[SerieNueva], list
             errores.append(f"Fila {i}: faltan el ejercicio o las repeticiones.")
             continue
         s = SerieNueva(int(ids[r.ejercicio]), 1, int(r.repeticiones),
-                       None if vacio(r.kg) else float(r.kg), None if vacio(r.rpe) else float(r.rpe))
+                       None if vacio(r.kg) else float(r.kg), None if vacio(r.rir) else planes.rir_a_rpe(float(r.rir)))
         errores += [f"Fila {i}: {e}" for e in errores_serie(s)]
         series.append(s)
     return numerar_series(series), errores
@@ -249,9 +268,11 @@ def pagina_historial():
                     "es_record": st.column_config.CheckboxColumn("Récord")})
             else:
                 s = consultas.series_de_sesion(uid(), r.id_sesion)
+                if "rpe" in s.columns:
+                    s = _con_rir(s)
                 st.dataframe(s, hide_index=True, width="stretch", column_config={
                     "ejercicio": "Ejercicio", "numero_serie": "Nº", "repeticiones": "Reps", "kg": "Kg",
-                    "rpe": "RPE", "es_record": st.column_config.CheckboxColumn("Récord")})
+                    "rir": "RIR", "es_record": st.column_config.CheckboxColumn("Récord")})
             if st.checkbox("Quiero borrar esta sesión", key=f"conf_{r.id_sesion}"):
                 if st.button("Borrar definitivamente", key=f"del_{r.id_sesion}", type="secondary"):
                     consultas.borrar_sesion(uid(), r.id_sesion)
@@ -376,7 +397,7 @@ def _plan_de_entreno(r, nombres, ids) -> None:
     plan = consultas.series_planificadas(uid(), r.id_evento)
     with st.expander(f"📋 Series planificadas ({len(plan)})"):
         with st.form(f"form_plan_{r.id_evento}"):
-            tabla = _editor_series(plan if len(plan) else _series_vacias(), f"plan_{r.id_evento}", nombres)
+            tabla = _editor_series(_con_rir(plan) if len(plan) else _series_vacias(), f"plan_{r.id_evento}", nombres)
             if st.form_submit_button("Guardar plan"):
                 series, errs = _leer_series(tabla, ids)
                 for e in errs:
@@ -595,7 +616,9 @@ def pagina_entreno():
                                        value=int(ur["ult_reps"]) if ur["ult_reps"] is not None else 8)
                 kg = c2.number_input("Peso (kg)", min_value=0.0, max_value=1000.0, step=0.5,
                                      value=ur["ult_kg"], placeholder="Vacío = corporal")
-                rpe = c3.number_input("RPE (opcional)", min_value=1.0, max_value=10.0, step=0.5, value=None)
+                rir = c3.number_input("RIR (opcional)", min_value=0.0, max_value=9.0, step=0.5, value=None,
+                                      help="Repeticiones en reserva: cuántas más podrías haber hecho (0 = fallo).")
+                rpe = planes.rir_a_rpe(rir)
                 if st.form_submit_button("Registrar serie", type="primary", width="stretch"):
                     errs = errores_serie(SerieNueva(eid, 1, int(reps), kg, rpe))
                     if errs:
@@ -1193,6 +1216,348 @@ def pagina_perfil():
                     st.success("Contraseña cambiada.")
 
 
+# =============================================================== objetivo y plan de entrenamiento
+def _descanso(seg: int) -> str:
+    m, s = divmod(int(seg), 60)
+    return f"{m} min {s} s" if m and s else (f"{m} min" if m else f"{s} s")
+
+
+def _video(nombre: str) -> str:
+    return "https://www.youtube.com/results?search_query=" + quote(f"técnica {nombre} ejercicio")
+
+
+def _tabla_sesion(obj, sesion, semana: int, semanas: int) -> pd.DataFrame:
+    filas = []
+    for p in planes.prescripcion(obj, sesion, semana, semanas):
+        e = p.ejercicio
+        unidad = {"s": " s", "m": " m"}.get(e.unidad, "")
+        filas.append({"Ejercicio": e.nombre, "Series": p.series, "Reps": p.reps_texto + unidad,
+                      "RIR": p.rir, "Descanso": _descanso(p.descanso_s), "Notas": e.nota, "Técnica": _video(e.nombre)})
+    return pd.DataFrame(filas)
+
+
+def _mostrar_sesion(obj, sesion, semana: int, semanas: int) -> None:
+    st.caption(f"**Enfoque:** {sesion.enfoque} · **Calentamiento:** {sesion.calentamiento}")
+    st.dataframe(_tabla_sesion(obj, sesion, semana, semanas), hide_index=True, width="stretch",
+                 column_config={"Técnica": st.column_config.LinkColumn("Técnica", display_text="Ver vídeo"),
+                                "Notas": st.column_config.TextColumn("Notas", width="large"),
+                                "RIR": st.column_config.NumberColumn("RIR", help="Repeticiones en reserva al acabar la serie")})
+    if obj.codigo == "explosividad":
+        st.caption(f"Contactos de pies en saltos: **{planes.contactos_pliometricos(obj, sesion, semana)}** "
+                   "(máximo recomendado para principiantes: 80–100 por sesión).")
+
+
+def _entrenos_a_programar(plan: dict, obj, desde, n_semanas: int) -> list[tuple]:
+    """(fecha, título, series planificadas) con las cargas reales que ya usas (nunca inventadas)."""
+    cat = consultas.catalogo_ejercicios(uid())
+    ids = dict(zip(cat["nombre"], cat["id_ejercicio"]))
+    kg = consultas.ultimos_kg(uid(), sorted(planes.nombres_ejercicios()))
+    out = []
+    for fecha, k in planes.calendario_sesiones(list(plan["dias_semana"]), plan["fecha_inicio"], desde, n_semanas,
+                                               len(obj.sesiones)):
+        sesion = obj.sesiones[k]
+        semana = planes.semana_del_plan(plan["fecha_inicio"], fecha, plan["semanas"])
+        series = []
+        for p in planes.prescripcion(obj, sesion, semana, plan["semanas"]):
+            if p.ejercicio.nombre not in ids:
+                continue
+            carga = kg.get(p.ejercicio.nombre) if p.ejercicio.unidad == "reps" and p.ejercicio.tipo != "pliometria" else None
+            for _ in range(p.series):
+                series.append(SerieNueva(int(ids[p.ejercicio.nombre]), 1, p.reps_plan, carga, planes.rir_a_rpe(p.rir)))
+        titulo = f"{obj.icono} {obj.nombre} · Sesión {sesion.letra} (semana {semana})"
+        out.append((fecha, titulo, numerar_series(series)))
+    return out
+
+
+def _elegir_objetivo(hoy, plan_actual: dict | None = None) -> None:
+    st.markdown("#### 1. ¿Qué quieres entrenar?")
+    cols = st.columns(3)
+    for c, o in zip(cols, planes.OBJETIVOS.values()):
+        with c.container(border=True):
+            st.markdown(f"### {o.icono} {o.nombre}")
+            st.write(o.que_es)
+            st.caption(f"**Para:** {o.para_quien}")
+            for clave in ("Repeticiones y carga", "RIR", "Descanso", "Carga", "Volumen"):
+                for k, v in o.parametros:
+                    if k == clave:
+                        st.caption(f"**{k}:** {v}")
+    with st.form("form_plan_nuevo"):
+        st.markdown("#### 2. Tu plan")
+        nombres = {o.codigo: f"{o.icono} {o.nombre}" for o in planes.OBJETIVOS.values()}
+        objetivo = st.radio("Objetivo", list(nombres), format_func=nombres.get, horizontal=True)
+        c1, c2 = st.columns(2)
+        nivel = c1.selectbox("Tu nivel", ["principiante", "intermedio", "avanzado"], index=1,
+                             help="Principiante: menos de 6 meses entrenando de forma constante.")
+        lunes = hoy + timedelta(days=(7 - hoy.weekday()) % 7)
+        inicio = c2.date_input("Empiezas el", value=lunes, format="DD/MM/YYYY",
+                               help="Mejor un lunes: las semanas del plan cuentan desde este día.")
+        dias = st.multiselect("Días de entreno (2 a 4)", list(range(7)), default=[0, 2, 4],
+                              format_func=lambda d: planes.DIAS[d],
+                              help="Lo ideal son 3 días no seguidos (p. ej. lunes, miércoles y viernes). "
+                                   "Con 2 días las 3 sesiones rotan entre semanas.")
+        programar = st.checkbox("Programar ya las 2 primeras semanas en mi calendario", value=True)
+        if plan_actual:
+            st.warning("Al empezar un plan nuevo se terminará el actual (sus entrenos hechos se conservan).")
+        if st.form_submit_button("Empezar este plan", type="primary", width="stretch"):
+            if not 2 <= len(dias) <= 4:
+                st.error("Elige entre 2 y 4 días por semana.")
+                return
+            if plan_actual:
+                consultas.terminar_plan(uid(), plan_actual["id_plan"], "Cambio a otro plan", hoy)
+            pid = consultas.empezar_plan(uid(), objetivo, nivel, dias, inicio, planes.SEMANAS_MESOCICLO, hoy)
+            n = 0
+            if programar:
+                nuevo = {"id_plan": pid, "dias_semana": sorted(set(dias)), "fecha_inicio": inicio,
+                         "semanas": planes.SEMANAS_MESOCICLO}
+                n = consultas.programar_entrenos(uid(), pid, _entrenos_a_programar(
+                    nuevo, planes.OBJETIVOS[objetivo], max(hoy, inicio), 2))
+            aviso(f"Plan de {planes.OBJETIVOS[objetivo].nombre.lower()} creado"
+                  + (f": {n} entrenos programados en tu calendario." if n else "."), logros=False)
+            st.rerun()
+
+
+def _pestana_plan(plan: dict, obj, semana_actual: int, hoy) -> None:
+    semanas = plan["semanas"]
+    semana = st.select_slider("Ver la semana", options=list(range(1, semanas + 1)), value=semana_actual,
+                              format_func=lambda s: f"Semana {s}" + (" (esta)" if s == semana_actual else ""))
+    fase = planes.fase_de_semana(obj, semana, semanas)
+    rirs = sorted(set(fase.rir.values()))
+    st.info(f"**Fase: {fase.nombre}.** {fase.explicacion}  \n"
+            f"RIR objetivo esta semana: **{', '.join(map(str, rirs))}** según el ejercicio "
+            "(RIR = repeticiones que te quedarían antes del fallo).")
+    letras = [f"Sesión {s.letra} · {s.nombre}" for s in obj.sesiones]
+    for t, s in zip(st.tabs(letras), obj.sesiones):
+        with t:
+            _mostrar_sesion(obj, s, semana, semanas)
+
+    st.markdown("##### Volumen semanal por grupo muscular")
+    vol = planes.series_semanales_por_grupo(obj, semana, len(plan["dias_semana"]), semanas)
+    st.bar_chart(pd.DataFrame({"Series por semana": vol}), horizontal=True, height=220)
+    if obj.codigo == "hipertrofia":
+        st.caption("Objetivo: 10–20 series por grupo y semana. Bíceps y tríceps reciben además trabajo "
+                   "indirecto en remos, jalones y presses.")
+
+    st.markdown("##### Programar en el calendario")
+    dias_txt = ", ".join(planes.DIAS[d] for d in sorted(plan["dias_semana"]))
+    st.caption(f"Entrenas los **{dias_txt}**. Cada entreno se crea con sus series planificadas "
+               "(repeticiones, RIR y tus últimas cargas). Al marcarlo como hecho en el Calendario, "
+               "se registra como sesión. Las fechas ya programadas no se duplican.")
+    c1, c2 = st.columns([2, 1])
+    n_sem = c1.select_slider("Semanas a programar", options=[1, 2, 3, 4], value=2)
+    if c2.button("Programar", type="primary", width="stretch"):
+        desde = max(hoy, plan["fecha_inicio"])
+        n = consultas.programar_entrenos(uid(), plan["id_plan"], _entrenos_a_programar(plan, obj, desde, n_sem))
+        aviso(f"{n} entrenos añadidos al calendario." if n else "Esas semanas ya estaban programadas.", logros=False)
+        st.rerun()
+    prox = consultas.proximos_entrenos_plan(uid(), plan["id_plan"], hoy)
+    if len(prox):
+        st.dataframe(prox.assign(fecha=prox["fecha"].map(lambda d: f"{planes.DIAS[d.weekday()]} {d:%d/%m}"),
+                                 estado=prox["estado"].map(ESTADOS_EVENTO))[["fecha", "titulo", "estado"]],
+                     hide_index=True, width="stretch",
+                     column_config={"fecha": "Fecha", "titulo": "Entreno", "estado": "Estado"})
+    with st.expander("Cambiar los días de entreno"):
+        with st.form("form_dias_plan"):
+            dias = st.multiselect("Días (2 a 4)", list(range(7)), default=sorted(plan["dias_semana"]),
+                                  format_func=lambda d: planes.DIAS[d])
+            if st.form_submit_button("Guardar días"):
+                if 2 <= len(dias) <= 4:
+                    consultas.cambiar_dias_plan(uid(), plan["id_plan"], dias)
+                    aviso("Días actualizados. Los entrenos ya programados no cambian.", logros=False)
+                    st.rerun()
+                st.error("Elige entre 2 y 4 días.")
+
+
+def _auto_tests(obj, hoy) -> dict:
+    nombres = {"e1rm_sentadilla": "Sentadilla", "e1rm_press_banca": "Press banca"}
+    out = {}
+    for t in obj.tests:
+        if t.auto and t.codigo in nombres:
+            out[t.codigo] = consultas.mejor_e1rm(uid(), nombres[t.codigo], hoy - timedelta(days=14), hoy)
+    return out
+
+
+def _mostrar_recomendacion(r) -> None:
+    icono, titulo = planes.DECISIONES[r.decision]
+    caja = {"mantener": st.success, "ajustar": st.warning, "descargar": st.info, "cambiar": st.error}[r.decision]
+    caja(f"### {icono} {titulo}\n" + "\n".join(f"- {m}" for m in r.motivos))
+    for preg, resp in r.respuestas:
+        st.markdown(f"**{preg}** {resp}")
+    st.markdown("**Qué hacer ahora:**\n" + "\n".join(f"{i}. {a}" for i, a in enumerate(r.acciones, 1)))
+    if r.cambios:
+        st.dataframe(pd.DataFrame([{
+            "Test": c.test.nombre, "Inicio": f"{c.inicial:g} {c.test.unidad}", "Ahora": f"{c.actual:g} {c.test.unidad}",
+            "Cambio": f"{c.pct:+.1f} %", "Umbral": f"±{c.test.umbral_pct:g} %",
+            "Resultado": {"mejora": "📈 Mejora", "estable": "➖ Estable", "empeora": "📉 Empeora"}[c.estado]}
+            for c in r.cambios]), hide_index=True, width="stretch")
+        st.caption("Un cambio solo cuenta si supera el umbral, que es aproximadamente el error de medida del test.")
+
+
+def _pestana_evaluacion(plan: dict, obj, semana: int, hoy) -> None:
+    evs = consultas.evaluaciones_plan(uid(), plan["id_plan"])
+    hechos, programados = consultas.adherencia_plan(uid(), plan["id_plan"], hoy)
+    adh = hechos / programados if programados else None
+    st.caption("Evalúa cada **2 semanas**, el mismo día y hora, después del mismo calentamiento y antes de "
+               "entrenar. La primera evaluación es tu punto de partida.")
+    if evs:
+        proxima = evs[-1]["fecha"] + timedelta(days=planes.DIAS_ENTRE_EVALUACIONES)
+        st.caption(f"Última evaluación: {evs[-1]['fecha']:%d/%m/%Y} · próxima recomendada: **{proxima:%d/%m/%Y}**")
+        _mostrar_recomendacion(planes.recomendar(obj, evs, adh, semana))
+
+    auto = _auto_tests(obj, hoy)
+    with st.form("form_eval_plan"):
+        st.markdown("##### Nueva evaluación")
+        fecha = st.date_input("Fecha", value=hoy, max_value=hoy, format="DD/MM/YYYY")
+        st.markdown("**Tests**")
+        tests = {}
+        cols = st.columns(2)
+        manuales = [t for t in obj.tests if not t.auto]
+        for i, t in enumerate(manuales):
+            tests[t.codigo] = cols[i % 2].number_input(
+                f"{t.nombre} ({t.unidad})" + (" · informativo" if t.mejor == "info" else ""),
+                min_value=0.0, max_value=10000.0, value=None, step=0.1 if t.unidad in ("cm", "kg", "m", "s") else 1.0,
+                help=t.protocolo, key=f"t_{t.codigo}")
+        for t in obj.tests:
+            if t.auto:
+                v = auto.get(t.codigo)
+                st.caption(f"🤖 **{t.nombre}:** " + (f"{v:g} kg" if v else "sin series válidas en las últimas 2 semanas")
+                           + f" — {t.protocolo}")
+        st.markdown("**Sensaciones** (1 = nada · 5 = mucho)")
+        c1, c2 = st.columns(2)
+        mejora = c1.select_slider("¿Notas que estás mejorando?", options=[1, 2, 3, 4, 5], value=3)
+        comodidad = c2.select_slider("¿Te sientes cómodo con este método?", options=[1, 2, 3, 4, 5], value=3)
+        fatiga = c1.select_slider("Fatiga general", options=[1, 2, 3, 4, 5], value=2,
+                                  help="1 = fresco · 5 = agotado, con agujetas o rendimiento bajando.")
+        recup = c2.select_slider("¿Te recuperas bien entre sesiones?", options=[1, 2, 3, 4, 5], value=4,
+                                 help="Sueño, energía y ganas de entrenar.")
+        comentario = st.text_input("Comentario (opcional)", placeholder="Ej.: sentadilla goblet del test con 16 kg")
+        if st.form_submit_button("Guardar evaluación", type="primary", width="stretch"):
+            tests.update({k: v for k, v in auto.items() if v})
+            errs = planes.errores_evaluacion_plan(tests, mejora, comodidad, fatiga, recup)
+            for e in errs:
+                st.error(e)
+            if not errs:
+                nueva = {"fecha": fecha, "tests": {k: v for k, v in tests.items() if v is not None},
+                         "mejora": mejora, "comodidad": comodidad, "fatiga": fatiga, "recuperacion": recup}
+                todas = sorted([e for e in evs if e["fecha"] != fecha] + [nueva], key=lambda e: e["fecha"])
+                r = planes.recomendar(obj, todas, adh, semana)
+                consultas.guardar_evaluacion_plan(uid(), plan["id_plan"], fecha, tests, mejora, comodidad,
+                                                  fatiga, recup, r.decision, comentario)
+                aviso(f"Evaluación guardada. Recomendación: {planes.DECISIONES[r.decision][1].lower()}.", logros=False)
+                st.rerun()
+
+    if evs:
+        st.markdown("##### Historial de evaluaciones")
+        nombres = {t.codigo: f"{t.nombre} ({t.unidad})" for t in obj.tests}
+        hist = pd.DataFrame([{"Fecha": e["fecha"], **{nombres.get(k, k): v for k, v in e["tests"].items()},
+                              "Comodidad": e["comodidad"], "Fatiga": e["fatiga"],
+                              "Decisión": planes.DECISIONES.get(e["decision"] or "", ("", "—"))[1]} for e in evs])
+        st.dataframe(hist, hide_index=True, width="stretch")
+        numericas = [c for c in hist.columns if c in nombres.values()]
+        if len(evs) >= 2 and numericas:
+            elegido = st.selectbox("Ver la evolución de", numericas)
+            st.line_chart(hist.set_index("Fecha")[[elegido]].dropna(), height=220)
+        with st.expander("Borrar una evaluación"):
+            opciones = {e["id_evaluacion_plan"]: f"{e['fecha']:%d/%m/%Y}" for e in evs}
+            borrar = st.selectbox("Evaluación", list(opciones), format_func=opciones.get)
+            if st.button("Borrar esta evaluación"):
+                consultas.borrar_evaluacion_plan(uid(), borrar)
+                aviso("Evaluación borrada.", logros=False)
+                st.rerun()
+
+
+def _pestana_objetivo(plan: dict, obj, hoy) -> None:
+    st.markdown(f"### {obj.icono} {obj.nombre}")
+    st.write(obj.que_es)
+    st.markdown("##### Cómo se entrena")
+    st.dataframe(pd.DataFrame(obj.parametros, columns=["Variable", "Recomendación"]), hide_index=True,
+                 width="stretch", column_config={"Recomendación": st.column_config.TextColumn(width="large")})
+    st.markdown("##### Cómo se progresa")
+    st.markdown("\n".join(f"- {p}" for p in obj.progresion))
+    st.markdown(f"##### Las {plan['semanas']} semanas del plan")
+    st.dataframe(pd.DataFrame([{
+        "Semanas": f"{f.semanas[0]}" if f.semanas[0] == f.semanas[1] else f"{f.semanas[0]}–{f.semanas[1]}",
+        "Fase": f.nombre, "Qué cambia": f.explicacion,
+        "RIR": " / ".join(str(v) for v in sorted(set(f.rir.values())))} for f in obj.fases]),
+        hide_index=True, width="stretch")
+    st.markdown("##### Si no progresas")
+    st.markdown("\n".join(f"- {a}" for a in obj.ajustes))
+    st.divider()
+    with st.expander("🔄 Cambiar de objetivo o empezar de nuevo"):
+        _elegir_objetivo(hoy, plan)
+    with st.expander("⏹️ Terminar este plan"):
+        with st.form("form_fin_plan"):
+            motivo = st.text_input("¿Por qué lo terminas?", placeholder="Ej.: objetivo conseguido, lesión, cambio de deporte")
+            if st.form_submit_button("Terminar plan"):
+                consultas.terminar_plan(uid(), plan["id_plan"], motivo, hoy)
+                aviso("Plan terminado. Sus entrenos futuros pendientes se han cancelado.", logros=False)
+                st.rerun()
+
+
+def _pestana_fundamentos(obj) -> None:
+    st.markdown("##### ¿Qué es el RIR?")
+    st.write("RIR (*repetitions in reserve*) son las repeticiones que podrías haber hecho al terminar una serie "
+             "antes de llegar al fallo técnico. Sirve para ajustar la carga cada día según cómo estés "
+             "(autorregulación). Equivale a la escala RPE de Zourdos: **RPE = 10 − RIR**.")
+    st.dataframe(pd.DataFrame([
+        {"RIR": 0, "RPE": 10, "Significado": "Fallo: no podrías hacer ni una repetición más."},
+        {"RIR": 1, "RPE": 9, "Significado": "Te quedaba 1 repetición."},
+        {"RIR": 2, "RPE": 8, "Significado": "Te quedaban 2. Serie dura, técnica intacta."},
+        {"RIR": 3, "RPE": 7, "Significado": "Te quedaban 3. Exigente pero controlada."},
+        {"RIR": "4+", "RPE": "≤6", "Significado": "Lejos del fallo: técnica, potencia o descarga."}]),
+        hide_index=True, width="stretch")
+    st.caption("Cómo estimarlo bien: las primeras semanas lleva alguna serie de aislamiento al fallo para "
+               "calibrar tu percepción. Con práctica, el RIR es una herramienta fiable para elegir la carga. "
+               "Anótalo en cada serie (columna RIR).")
+    st.markdown("##### Fuentes de este plan")
+    for clave in obj.referencias:
+        texto, url = planes.REFERENCIAS[clave]
+        st.markdown(f"- [{texto}]({url})")
+    st.caption("Recomendaciones generales para adultos sanos. Si tienes una lesión, una enfermedad o "
+               "dudas, consulta con un profesional de las ciencias del deporte o un médico.")
+
+
+def pagina_plan():
+    st.title("🎯 Objetivo y plan")
+    st.caption("Qué entrenas, cómo lo entrenas y cómo sabes si funciona.")
+    hoy = date.today()
+    plan = consultas.plan_activo(uid())
+    if not plan:
+        st.info("Aún no sigues ningún plan. Elige un objetivo y te preparamos un plan semanal de 8 semanas "
+                "con sus sesiones, series, repeticiones, RIR y descansos, y una evaluación para saber si funciona.")
+        _elegir_objetivo(hoy)
+        ant = consultas.planes_anteriores(uid())
+        if len(ant):
+            st.markdown("##### Planes anteriores")
+            st.dataframe(ant.assign(objetivo=ant["objetivo"].map(lambda c: planes.OBJETIVOS[c].nombre))[
+                ["objetivo", "fecha_inicio", "fecha_fin", "evaluaciones", "motivo_fin"]], hide_index=True,
+                width="stretch", column_config={"objetivo": "Objetivo", "fecha_inicio": "Inicio", "fecha_fin": "Fin",
+                                                "evaluaciones": "Evaluaciones", "motivo_fin": "Motivo"})
+        return
+
+    obj = planes.OBJETIVOS[plan["objetivo"]]
+    semana = planes.semana_del_plan(plan["fecha_inicio"], hoy, plan["semanas"])
+    fase = planes.fase_de_semana(obj, semana, plan["semanas"])
+    hechos, programados = consultas.adherencia_plan(uid(), plan["id_plan"], hoy)
+    st.subheader(f"{obj.icono} {obj.nombre}")
+    c1, c2, c3 = st.columns(3)
+    if hoy < plan["fecha_inicio"]:
+        c1.metric("Empieza el", f"{plan['fecha_inicio']:%d/%m}")
+    else:
+        c1.metric("Semana", f"{semana} de {plan['semanas']}")
+    c2.metric("Fase", fase.nombre)
+    c3.metric("Entrenos hechos", f"{hechos} de {programados}" if programados else "—",
+              help="Entrenos del plan marcados como hechos en el calendario hasta hoy.")
+    t1, t2, t3, t4 = st.tabs(["📋 Plan semanal", "📊 Evaluación", "🎯 Objetivo", "📚 Por qué así"])
+    with t1:
+        _pestana_plan(plan, obj, semana, hoy)
+    with t2:
+        _pestana_evaluacion(plan, obj, semana, hoy)
+    with t3:
+        _pestana_objetivo(plan, obj, hoy)
+    with t4:
+        _pestana_fundamentos(obj)
+
+
 # =============================================================== arranque
 def main():
     if not auth.usuario_actual():
@@ -1224,7 +1589,8 @@ def main():
         "Agenda": [st.Page(pagina_inicio, title="Inicio", icon="🏠", default=True),
                    st.Page(pagina_calendario, title="Calendario", icon="🗓️"),
                    st.Page(pagina_logros, title="Logros", icon="🏅")],
-        "Entreno": [st.Page(pagina_entreno, title="Entreno", icon="🏋️"),
+        "Entreno": [st.Page(pagina_plan, title="Objetivo y plan", icon="🎯"),
+                    st.Page(pagina_entreno, title="Entreno", icon="🏋️"),
                     st.Page(pagina_registrar, title="Sesión completa", icon="➕"),
                     st.Page(pagina_historial, title="Historial", icon="📅"),
                     st.Page(pagina_progreso, title="Progreso", icon="📈"),
