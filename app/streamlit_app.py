@@ -14,17 +14,18 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-from cima import alimentos, archivos, auth, consultas, ia, importar, planes, vista_calendario as vc  # noqa: E402
+from cima import alimentos, archivos, auth, consultas, figuras, ia, importar, planes, tecnica  # noqa: E402
+from cima import vista_calendario as vc  # noqa: E402
 from cima.config import opcional  # noqa: E402
 from cima.config import ConfiguracionIncompleta  # noqa: E402
 from cima.reglas import (ESTADOS_EVENTO, TIPOS_EVENTO, EventoNuevo, ObjetivoNuevo, SerieNueva,  # noqa: E402
                          SesionNueva, errores_evento, errores_objetivo, errores_serie, errores_sesion,
                          estado_objetivo, numerar_series, vacio)
 from cima.reglas import (ACTIVIDAD, OBJETIVOS, calcular_plan, edad_en, errores_evaluacion,  # noqa: E402
-                         montana)
+                         normalizar)
 
 NOMBRE_APP = "ApexFit"   # nombre visible de la app (cámbialo solo aquí)
-st.set_page_config(page_title=NOMBRE_APP, page_icon="⛰️", layout="centered")
+st.set_page_config(page_title=NOMBRE_APP, page_icon=":material/fitness_center:", layout="centered")
 
 NIVELES = ["principiante", "intermedio", "avanzado"]
 
@@ -35,8 +36,8 @@ def uid() -> str:
 
 # =============================================================== acceso
 def pantalla_login():
-    st.title(f"⛰️ {NOMBRE_APP}")
-    st.caption("Mide tus entrenos y mejora hasta llegar a la cima.")
+    st.title(NOMBRE_APP)
+    st.caption("Planifica tus entrenos, registra cada serie y comprueba si estás mejorando.")
     entrar, crear = st.tabs(["Entrar", "Crear cuenta"])
     with entrar:
         with st.form("form_login"):
@@ -73,20 +74,15 @@ def pantalla_login():
                         st.rerun()
 
     st.divider()
-    st.markdown("#### Qué puedes hacer en " + NOMBRE_APP)
-    c1, c2 = st.columns(2)
-    c1.markdown("🏋️ **Entreno**  \nRegistra cada serie, ve tu progreso y bate tus récords.")
-    c2.markdown("⛰️ **La montaña**  \nCada 10 kg levantados suman 1 m: del Valle a la Cima.")
-    c1.markdown("🗓️ **Agenda**  \nPlanifica entrenos, objetivos y eventos en tu calendario.")
-    c2.markdown("👥 **Social**  \nSigue a otros, comparte sesiones y apúntate a quedadas.")
-    c1.markdown("💙 **Salud**  \nCalcula tus calorías y macros y registra tus comidas.")
-    c2.markdown("🏅 **Logros**  \nDesbloquea logros a medida que avanzas.")
-    st.caption("⭐ Con ApexFit Pro: análisis corporal con IA a partir de tus fotos.")
+    c1, c2, c3 = st.columns(3)
+    c1.markdown("**Plan**  \nHipertrofia, resistencia o explosividad, con sesiones semanales y evaluación.")
+    c2.markdown("**Registro**  \nSeries, kilos y RIR desde el móvil, con tu historial y tus marcas.")
+    c3.markdown("**Técnica**  \nCada ejercicio explicado paso a paso, con ilustración animada.")
 
 
 def pantalla_crear_perfil():
-    st.title("Bienvenido/a 👋")
-    st.write("Antes de empezar, completa tu perfil. Solo el nombre es obligatorio.")
+    st.title("Tu perfil")
+    st.write("Antes de empezar, dinos cómo te llamas. El resto es opcional.")
     with st.form("form_perfil_nuevo"):
         nombre = st.text_input("Nombre *")
         st.text_input("Email", value=st.session_state.email, disabled=True)
@@ -104,27 +100,32 @@ def pantalla_crear_perfil():
 
 # =============================================================== páginas
 def pagina_inicio():
-    st.title("Hola de nuevo 💪")
-    st.markdown("#### ¡Mucho ánimo con el entreno de hoy!")
+    hoy = date.today()
+    st.title("Hola de nuevo")
+    st.write("Mucho ánimo con el entreno de hoy.")
     plan = consultas.plan_activo(uid())
-    if plan:
-        obj = planes.OBJETIVOS[plan["objetivo"]]
-        sem = planes.semana_del_plan(plan["fecha_inicio"], date.today(), plan["semanas"])
-        fase = planes.fase_de_semana(obj, sem, plan["semanas"])
-        st.info(f"{obj.icono} **Plan de {obj.nombre.lower()}** · semana {sem} de {plan['semanas']} "
-                f"(fase {fase.nombre.lower()}). Lo tienes en **Entreno → Objetivo y plan**.")
-    else:
-        st.info("🎯 Aún no tienes un plan. Elige tu objetivo (hipertrofia, resistencia o explosividad) "
-                "en **Entreno → Objetivo y plan**.")
-    h = consultas.historial(uid(), desde=date.today() - timedelta(days=30))
+    with st.container(border=True):
+        if plan:
+            obj = planes.OBJETIVOS[plan["objetivo"]]
+            sem = planes.semana_del_plan(plan["fecha_inicio"], hoy, plan["semanas"])
+            fase = planes.fase_de_semana(obj, sem, plan["semanas"])
+            prox = consultas.proximos_entrenos_plan(uid(), plan["id_plan"], hoy, 1)
+            st.markdown(f"**Plan de {obj.nombre.lower()}**  \nSemana {sem} de {plan['semanas']}, fase de "
+                        f"{fase.nombre.lower()}.")
+            if len(prox):
+                f = prox.iloc[0]
+                cuando = "hoy" if f["fecha"] == hoy else f"el {planes.DIAS[f['fecha'].weekday()].lower()} {f['fecha']:%d/%m}"
+                st.caption(f"Próximo entreno {cuando}: {f['titulo']}")
+            st.page_link(PAG["plan"], label="Ver el plan", icon=":material/arrow_forward:")
+        else:
+            st.markdown("**Todavía no sigues ningún plan**  \nElige qué quieres mejorar y te preparamos las "
+                        "sesiones de cada semana.")
+            st.page_link(PAG["plan"], label="Elegir objetivo", icon=":material/arrow_forward:")
+    h = consultas.historial(uid(), desde=hoy - timedelta(days=30))
     c1, c2, c3 = st.columns(3)
     c1.metric("Sesiones (30 días)", len(h))
     c2.metric("Series", int(h["series"].sum()) if len(h) else 0)
-    c3.metric("Récords 🏆", int(h["records"].sum()) if len(h) else 0)
-    vol, dias = consultas.datos_montana(uid())
-    m = montana(vol, dias)
-    st.markdown(f"⛰️ **{_miles(m.altitud)} m** de altitud · Nivel {m.nivel} ({m.nombre_nivel}) · "
-                f"racha de {m.racha} " + ("día" if m.racha == 1 else "días"))
+    c3.metric("Récords", int(h["records"].sum()) if len(h) else 0)
     if len(h):
         st.subheader("Últimas sesiones")
         st.dataframe(h[["fecha", "nombre_objetivo", "series", "volumen_kg", "records"]].head(5),
@@ -133,16 +134,15 @@ def pagina_inicio():
                                     "volumen_kg": st.column_config.NumberColumn("Volumen (kg)", format="%.0f"),
                                     "records": "Récords"})
     else:
-        st.info("Aún no tienes sesiones este mes. Empieza en **Registrar sesión** o **Importar CSV**.")
+        st.caption("Aún no hay sesiones este mes.")
 
-    hoy = date.today()
     proximos = consultas.eventos(uid(), hoy, hoy + timedelta(days=7))
     proximos = proximos[proximos["estado"] == "pendiente"] if len(proximos) else proximos
     if len(proximos):
         st.subheader("Próximos 7 días")
         for r in proximos.itertuples():
             cuando = "Hoy" if r.fecha == hoy else f"{r.fecha:%d/%m}"
-            st.write(f"{TIPOS_EVENTO[r.tipo]} · **{cuando}**" + (f" {r.hora:%H:%M}" if r.hora else "") + f" — {r.titulo}")
+            st.write(f"**{cuando}**" + (f" {r.hora:%H:%M}" if r.hora else "") + f" · {r.titulo}")
 
 
 def _series_vacias() -> pd.DataFrame:
@@ -213,7 +213,8 @@ def pagina_registrar():
     duracion = c4.number_input("Duración (min)", min_value=1, max_value=1440, value=None, placeholder="Opcional")
     notas = st.text_area("Notas", placeholder="Opcional", height=68)
 
-    st.markdown("**Series** — una fila por serie; se numeran solas. Deja *kg* vacío si es peso corporal.")
+    st.markdown("**Series**")
+    st.caption("Una fila por serie. Deja los kg vacíos si es con tu peso corporal.")
     tabla = _editor_series(_plantilla_series(st.session_state.get("repetir", False)),
                            f"series_{st.session_state.get('repetir', False)}", nombres)
 
@@ -234,8 +235,7 @@ def pagina_registrar():
             st.error("Ya tienes una sesión con la misma fecha, hora y nombre. Cambia la hora o el nombre, "
                      "o búscala en **Historial**.")
             return
-        aviso(f"✅ Sesión guardada con {len(series)} series.")
-        st.session_state.globos = True
+        aviso(f"Sesión guardada con {len(series)} series.")
         st.rerun()
 
 
@@ -248,13 +248,12 @@ def pagina_historial():
     if not len(h):
         st.info("No hay sesiones en estas fechas.")
         return
-    st.caption(f"{len(h)} sesiones · toca una para ver sus series")
-    st.caption("Las sesiones de más de 3 meses se resumen solas 📦: se guardan los ejercicios, el peso máximo "
-               "y los kg movidos, y se borran las series y repeticiones.")
+    st.caption(f"{len(h)} sesiones. Pasados 3 meses, cada sesión se guarda resumida (ejercicios, peso máximo "
+               "y kg movidos).")
     for r in h.itertuples():
-        detalle = "📦 resumida" if r.resumida else f"{r.series} series"
-        titulo = f"{r.fecha:%d/%m/%Y} · {r.nombre_objetivo or 'Sesión'} · {detalle}" + \
-                 (f" · 🏆 {r.records}" if r.records else "")
+        detalle = "resumida" if r.resumida else f"{r.series} series"
+        records = f" · {r.records} récord" + ("s" if r.records > 1 else "") if r.records else ""
+        titulo = f"{r.fecha:%d/%m/%Y} · {r.nombre_objetivo or 'Sesión'} · {detalle}{records}"
         with st.expander(titulo):
             if r.grupos:
                 st.caption(f"Grupos: {r.grupos} · {_miles(r.volumen_kg)} kg movidos")
@@ -337,10 +336,10 @@ def pagina_importar():
         barra = st.progress(0.0, "Importando…")
         r = consultas.importar_sesiones(uid(), v.sesiones, lambda i, n: barra.progress(i / n, f"Sesión {i} de {n}"))
         barra.empty()
-        st.success(f"✅ Sesiones nuevas: {r.sesiones_nuevas} · ya existentes: {r.sesiones_existentes}  \n"
+        st.success(f"Sesiones nuevas: {r.sesiones_nuevas} · ya existentes: {r.sesiones_existentes}  \n"
                    f"Series nuevas: {r.series_nuevas} · ya existentes (omitidas): {r.series_existentes}")
-        for nombre, icono in consultas.comprobar_logros(uid()):
-            st.success(f"{icono} ¡Logro desbloqueado: **{nombre}**!")
+        for nombre, _ in consultas.comprobar_logros(uid()):
+            st.success(f"Logro conseguido: {nombre}")
 
 
 # --------------------------------------------------------------- calendario
@@ -349,27 +348,26 @@ def aviso(texto: str, logros: bool = True) -> None:
     Tras guardar algo, comprueba también si se ha desbloqueado algún logro."""
     st.session_state.setdefault("avisos", []).append(texto)
     if logros:
-        for nombre, icono in consultas.comprobar_logros(uid()):
-            st.session_state.avisos.append(f"{icono} ¡Logro desbloqueado: **{nombre}**!")
-            st.session_state.globos = True
-
-
-ICONO_PENDIENTE = {"entreno": "🏋️", "evento": "📌", "meta": "🎯"}
+        for nombre, _ in consultas.comprobar_logros(uid()):
+            st.session_state.avisos.append(f"Logro conseguido: {nombre}")
 
 
 def _marcas(desde, hasta) -> dict:
+    """Puntos de color de cada día (ver vista_calendario.MARCAS)."""
     marcas: dict = {}
     for r in consultas.sesiones_por_dia(uid(), desde, hasta).itertuples():
-        marcas.setdefault(r.fecha, []).append("💪" * min(int(r.sesiones), 3))
+        marcas.setdefault(r.fecha, []).extend(["sesion"] * min(int(r.sesiones), 3))
     for r in consultas.eventos(uid(), desde, hasta).itertuples():
-        icono = {"hecho": "✅", "cancelado": "❌"}.get(r.estado, ICONO_PENDIENTE[r.tipo])
-        marcas.setdefault(r.fecha, []).append(icono)
+        if r.estado == "cancelado":
+            marcas.setdefault(r.fecha, []).append("cancelado")
+        elif not (r.tipo == "entreno" and r.estado == "hecho"):   # un entreno hecho ya sale como sesión
+            marcas.setdefault(r.fecha, []).append(r.tipo)
     for r in consultas.mis_quedadas(uid(), desde, hasta).itertuples():
-        marcas.setdefault(r.fecha, []).append("🤝")
+        marcas.setdefault(r.fecha, []).append("quedada")
     obj = consultas.objetivos(uid())
     for r in obj.itertuples() if len(obj) else []:
         if r.fecha_limite is not None and desde <= r.fecha_limite <= hasta:
-            marcas.setdefault(r.fecha_limite, []).append("🏁")
+            marcas.setdefault(r.fecha_limite, []).append("meta")
     return marcas
 
 
@@ -391,11 +389,11 @@ def _mensaje_hecho(r, res) -> None:
 
 def _plan_de_entreno(r, nombres, ids) -> None:
     if pd.notna(r.id_sesion):
-        st.caption("💪 Ya registrado como sesión. Para corregir sus series, borra la sesión en "
-                   "**Historial** y vuelve a pulsar «Registrar series».")
+        st.caption("Ya está registrado como sesión. Para corregir sus series, borra la sesión en "
+                   "Historial y vuelve a pulsar «Registrar series».")
         return
     plan = consultas.series_planificadas(uid(), r.id_evento)
-    with st.expander(f"📋 Series planificadas ({len(plan)})"):
+    with st.expander(f"Series planificadas ({len(plan)})"):
         with st.form(f"form_plan_{r.id_evento}"):
             tabla = _editor_series(_con_rir(plan) if len(plan) else _series_vacias(), f"plan_{r.id_evento}", nombres)
             if st.form_submit_button("Guardar plan"):
@@ -413,27 +411,28 @@ def _detalle_dia(dia):
     hoy = date.today()
     ses = consultas.historial(uid(), dia, dia)
     for r in ses.itertuples():
-        st.write(f"💪 **{r.nombre_objetivo or 'Sesión'}** — {r.series} series" + (f" · 🏆 {r.records}" if r.records else ""))
+        st.write(f"**{r.nombre_objetivo or 'Sesión'}** · {r.series} series" + (f" · {r.records} récords" if r.records else ""))
     evs = consultas.eventos(uid(), dia, dia)
     if len(evs):
         cat = consultas.catalogo_ejercicios(uid())
         nombres, ids = cat["nombre"].tolist(), dict(zip(cat["nombre"], cat["id_ejercicio"]))
     for r in evs.itertuples():
         hora = f"{r.hora:%H:%M} · " if r.hora else ""
-        plan = f" · 📋 {r.series_plan} series" if r.tipo == "entreno" and r.series_plan else ""
-        st.write(f"{TIPOS_EVENTO[r.tipo]} — {hora}**{r.titulo}** · {ESTADOS_EVENTO[r.estado]}{plan}")
+        plan = f" · {r.series_plan} series planificadas" if r.tipo == "entreno" and r.series_plan else ""
+        st.write(f"{hora}**{r.titulo}**")
+        st.caption(f"{TIPOS_EVENTO[r.tipo]} · {ESTADOS_EVENTO[r.estado]}{plan}")
         futuro = r.fecha > hoy
         ayuda = f"Podrás marcarlo el {r.fecha:%d/%m}." if futuro else None
         c1, c2, c3 = st.columns(3)
         registrar = (r.estado == "hecho" and r.tipo == "entreno" and pd.isna(r.id_sesion) and r.series_plan)
         if r.estado != "hecho" or registrar:
-            etiqueta = "💪 Registrar series" if registrar else "✅ Hecho"
+            etiqueta = "Registrar series" if registrar else "Hecho"
             if c1.button(etiqueta, key=f"ev_ok_{r.id_evento}", width="stretch", disabled=futuro, help=ayuda):
                 _mensaje_hecho(r, consultas.marcar_hecho(uid(), r.id_evento, hoy))
-        if r.estado != "cancelado" and c2.button("❌ Cancelar", key=f"ev_no_{r.id_evento}", width="stretch"):
+        if r.estado != "cancelado" and c2.button("Cancelar", key=f"ev_no_{r.id_evento}", width="stretch"):
             consultas.cambiar_estado_evento(uid(), r.id_evento, "cancelado")
             st.rerun()
-        if r.estado != "pendiente" and c3.button("↩️ Pendiente", key=f"ev_pe_{r.id_evento}", width="stretch"):
+        if r.estado != "pendiente" and c3.button("Volver a pendiente", key=f"ev_pe_{r.id_evento}", width="stretch"):
             consultas.cambiar_estado_evento(uid(), r.id_evento, "pendiente")
             st.rerun()
         if r.tipo == "entreno":
@@ -457,7 +456,8 @@ def _form_evento(dia):
         tipo = c1.selectbox("Tipo", list(TIPOS_EVENTO), format_func=TIPOS_EVENTO.get)
         fecha = c2.date_input("Fecha", value=dia, format="DD/MM/YYYY")
         hora = st.time_input("Hora (opcional)", value=None, step=900)
-        st.markdown("**Series planificadas** (solo para *Entreno*). Al marcarlo como hecho se registrarán solas.")
+        st.markdown("**Series planificadas**")
+        st.caption("Solo para entrenos. Cuando lo marques como hecho, se guardarán como sesión.")
         tabla = _editor_series(_plantilla_series(copiar), f"plan_nuevo_{copiar}", nombres)
         if st.form_submit_button("Añadir al calendario", type="primary"):
             ev = EventoNuevo(titulo, tipo, fecha, hora)
@@ -507,18 +507,18 @@ def pagina_calendario():
     anio, mes = st.session_state.cal_mes
 
     c1, c2, c3 = st.columns([1, 3, 1])
-    if c1.button("◀", width="stretch"):
+    if c1.button("", icon=":material/chevron_left:", width="stretch", help="Mes anterior"):
         st.session_state.cal_mes = vc.mes_siguiente(anio, mes, -1)
         st.rerun()
     c2.markdown(f"<h3 style='text-align:center;margin:0'>{vc.MESES[mes - 1].capitalize()} {anio}</h3>",
                 unsafe_allow_html=True)
-    if c3.button("▶", width="stretch"):
+    if c3.button("", icon=":material/chevron_right:", width="stretch", help="Mes siguiente"):
         st.session_state.cal_mes = vc.mes_siguiente(anio, mes, 1)
         st.rerun()
 
     desde, hasta = vc.limites_cuadricula(anio, mes)
     st.markdown(vc.html_mes(anio, mes, _marcas(desde, hasta), hoy), unsafe_allow_html=True)
-    st.caption("💪 entreno hecho · 🏋️ entreno planificado · 📌 evento · 🎯 meta · ✅ hecho · ❌ cancelado · 🏁 fecha límite de un objetivo · 🤝 quedada")
+    st.markdown(vc.leyenda(), unsafe_allow_html=True)
 
     t1, t2, t3 = st.tabs(["Día", "Añadir evento", "Objetivos"])
     with t1:
@@ -531,7 +531,7 @@ def pagina_calendario():
         obj = consultas.objetivos(uid())
         for o in obj.itertuples() if len(obj) else []:
             extra = f" · meta {o.valor_meta:g}" if pd.notna(o.valor_meta) else ""
-            st.write(f"**{o.descripcion}**{extra} — {estado_objetivo(o.fecha_limite, None if pd.isna(o.progreso) else o.progreso)}")
+            st.write(f"**{o.descripcion}**{extra} · {estado_objetivo(o.fecha_limite, None if pd.isna(o.progreso) else o.progreso)}")
             if pd.notna(o.progreso):
                 st.progress(min(float(o.progreso), 100.0) / 100, f"{o.progreso:g} %")
             else:
@@ -546,41 +546,37 @@ def pagina_calendario():
         _form_objetivo()
 
 
-# --------------------------------------------------------------- entreno rápido y montaña (prototipo)
+# --------------------------------------------------------------- entreno rápido
 DORADO = "#C98A00"
-
-
-def _svg_montana(p: float) -> str:
-    x, y = 20 + p * 230, 125 - p * 90
-    return ('<svg viewBox="0 0 300 140" role="img" aria-label="Progreso hacia el siguiente campamento" '
-            'style="width:100%;height:auto;max-height:180px">'
-            '<path d="M0 130L50 90 90 105 150 45 200 80 250 30 300 100V140H0z" fill="#1F4FFF" fill-opacity=".12"/>'
-            '<path d="M0 130L50 90 90 105 150 45 200 80 250 30 300 100" fill="none" stroke="#1F4FFF" stroke-width="2"/>'
-            f'<path d="M250 30V12l14 5-14 5" fill="{DORADO}" stroke="{DORADO}"/>'
-            f'<circle cx="{x:.0f}" cy="{y:.0f}" r="6" fill="{DORADO}"/></svg>')
 
 
 def _miles(n: float) -> str:
     return f"{n:,.0f}".replace(",", ".")
 
 
-def _tarjeta_montana(m) -> None:
-    with st.container(border=True):
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Altitud", f"{_miles(m.altitud)} m")
-        c2.metric("Racha", f"{m.racha} " + ("día" if m.racha == 1 else "días"))
-        c3.metric(f"Nivel {m.nivel}", m.nombre_nivel)
-        st.markdown(_svg_montana(m.progreso), unsafe_allow_html=True)
-        st.progress(m.progreso)
-        st.caption(f"Cada 10 kg movidos suman 1 m. Te faltan {_miles(m.faltan)} m para el próximo campamento.")
+def _resumen_semana(hoy) -> None:
+    """Esta semana frente a la anterior: días entrenados, series y kg movidos."""
+    lunes = hoy - timedelta(days=hoy.weekday())
+    esta = consultas.historial(uid(), lunes, hoy)
+    antes = consultas.historial(uid(), lunes - timedelta(days=7), hoy - timedelta(days=7))
+
+    def datos(h):
+        if not len(h):
+            return 0, 0, 0.0
+        return h["fecha"].nunique(), int(h["series"].sum()), float(h["volumen_kg"].fillna(0).sum())
+    d1, s1, v1 = datos(esta)
+    d0, s0, v0 = datos(antes)
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Días esta semana", d1, d1 - d0 if d0 or d1 else None)
+    c2.metric("Series", s1, s1 - s0 if s0 or s1 else None)
+    c3.metric("Kg movidos", _miles(v1), f"{v1 - v0:+,.0f}".replace(",", ".") if v0 or v1 else None)
+    st.caption("Comparado con los mismos días de la semana pasada.")
 
 
 def pagina_entreno():
     st.title("Entreno")
-    st.caption("Registra cada serie. Todo cuenta para subir.")
     hoy = date.today()
-    vol, dias = consultas.datos_montana(uid())
-    _tarjeta_montana(montana(vol, dias, hoy))
+    _resumen_semana(hoy)
 
     with st.container(border=True):
         st.subheader("Nueva serie")
@@ -599,17 +595,18 @@ def pagina_entreno():
         ej = c_ej.selectbox(f"Ejercicio ({len(lista)})", lista["nombre"].tolist(), index=None,
                             format_func=lambda n: etiqueta.get(n, n), key=f"ej_{grupo}",
                             placeholder="Elige o escribe para buscar…")
-        if not ej:
-            st.caption("Elige un ejercicio para registrar tus repeticiones y kilos.")
-        else:
+        if ej:
             eid = int(cat.loc[cat["nombre"] == ej, "id_ejercicio"].iloc[0])
             ur = consultas.ultima_y_record(uid(), eid)
+            c_info, c_boton = st.columns([3, 1], vertical_alignment="center")
             if ur["ult_reps"] is not None:
                 ult_kg = f"{ur['ult_kg']:g} kg" if ur["ult_kg"] is not None else "peso corporal"
-                rec = f" · Récord: **{ur['record']:g} kg**. Intenta superar tu marca." if ur["record"] else ""
-                st.markdown(f"**{ej}** — Última: {ur['ult_reps']} × {ult_kg}{rec}")
+                rec = f" · récord {ur['record']:g} kg" if ur["record"] else ""
+                c_info.caption(f"Última vez: {ur['ult_reps']} × {ult_kg}{rec}")
             else:
-                st.markdown(f"**{ej}** — Primera vez: tu marca de partida.")
+                c_info.caption("Primera vez con este ejercicio.")
+            if c_boton.button("Cómo se hace", key=f"tec_{eid}", width="stretch"):
+                _dialogo_ejercicio(ej)
             with st.form("form_serie_rapida", clear_on_submit=False):
                 c1, c2, c3 = st.columns(3)
                 reps = c1.number_input("Repeticiones", min_value=1, max_value=1000, step=1,
@@ -626,10 +623,9 @@ def pagina_entreno():
                             st.error(e)
                     else:
                         if consultas.registrar_serie_rapida(uid(), eid, int(reps), kg, rpe, hoy):
-                            aviso(f"¡Nuevo récord en {ej}: {kg:g} kg! 🏆")
-                            st.session_state.globos = True
+                            aviso(f"Nuevo récord en {ej}: {kg:g} kg.")
                         else:
-                            aviso("Serie registrada. Sigue subiendo ⛰️")
+                            aviso("Serie registrada.")
                         st.rerun()
 
     with st.container(border=True):
@@ -641,12 +637,12 @@ def pagina_entreno():
             c1, c2 = st.columns([6, 1])
             peso = f"{r.kg:g} kg" if pd.notna(r.kg) else "corporal"
             c1.write(f"{r.ejercicio} · {r.repeticiones} × {peso}" + ("" if r.rapida else f"  _({r.sesion})_"))
-            if c2.button("✕", key=f"del_serie_{r.id_serie}", help="Borrar esta serie"):
+            if c2.button("", icon=":material/close:", key=f"del_serie_{r.id_serie}", help="Borrar esta serie"):
                 consultas.borrar_serie(uid(), int(r.id_serie))
                 st.rerun()
         if len(hoy_df):
             vol_hoy = (hoy_df["repeticiones"] * hoy_df["kg"].fillna(0)).sum()
-            st.caption(f"Volumen de hoy: **{_miles(vol_hoy)} kg**")
+            st.caption(f"Volumen de hoy: {_miles(vol_hoy)} kg")
 
 
 # --------------------------------------------------------------- salud (prototipo)
@@ -699,8 +695,7 @@ def _barra(etiqueta: str, valor: float, meta: float | None) -> None:
 
 
 def pagina_salud():
-    st.title("Salud")
-    st.caption("Nutrición y cuerpo con datos tuyos.")
+    st.title("Nutrición y cuerpo")
     ev = consultas.ultima_evaluacion(uid())
     if ev is None or st.session_state.get("repetir_eval"):
         _form_evaluacion(ev)
@@ -741,9 +736,10 @@ def pagina_salud():
             consejo = "Has superado tu objetivo calórico de hoy."
         else:
             consejo = "Vas bien. Reparte el resto de macros en tus próximas comidas."
-        st.markdown(f"**Consejo:** {consejo}")
+        st.caption(consejo)
 
-        st.caption("Añadir con un toque (valores aproximados por ración):")
+        st.markdown("**Añadir comida**")
+        st.caption("Valores aproximados por ración.")
         cols = st.columns(2)
         for i, (nombre, k, pr, ch, gr) in enumerate(alimentos.RAPIDOS):
             if cols[i % 2].button(f"+ {nombre}", key=f"food_{i}", width="stretch"):
@@ -769,15 +765,15 @@ def pagina_salud():
             c1, c2 = st.columns([6, 1])
             kcal = f"{_miles(r.calorias)} kcal" if pd.notna(r.calorias) else "kcal sin indicar"
             c1.write(f"{r.alimento} · {kcal}")
-            if c2.button("✕", key=f"del_com_{r.id_comida}", help="Quitar"):
+            if c2.button("", icon=":material/close:", key=f"del_com_{r.id_comida}", help="Quitar"):
                 consultas.borrar_comida(uid(), int(r.id_comida))
                 st.rerun()
 
     with st.container(border=True):
-        st.markdown(f"### Análisis corporal <span style='background:{DORADO};color:#fff;border-radius:6px;"
-                    "padding:1px 8px;font-size:.8rem'>PRO</span>", unsafe_allow_html=True)
-        st.write("Seguimiento con fotos, evolución y análisis de tu físico con IA.")
-        st.page_link(PAGINA_PRO, label=f"Ir a {NOMBRE_APP} Pro", icon="⭐")
+        st.markdown(f"**Análisis corporal** <span style='background:{DORADO};color:#fff;border-radius:6px;"
+                    "padding:1px 7px;font-size:.75rem'>PRO</span>", unsafe_allow_html=True)
+        st.caption("Seguimiento de tu físico a partir de fotos.")
+        st.page_link(PAG["pro"], label=f"Ver {NOMBRE_APP} Pro", icon=":material/arrow_forward:")
 
 
 # --------------------------------------------------------------- modo Pro
@@ -793,7 +789,7 @@ def _bloque_suscribirse():
            f"&prefilled_email={quote(st.session_state.email or '')}&locale=es")
     st.link_button("Hazte Pro", url, type="primary", width="stretch")
     if "/test_" in enlace:
-        st.caption("🧪 Modo de prueba: no se cobra dinero real. Usa la tarjeta 4242 4242 4242 4242, "
+        st.caption("Modo de prueba: no se cobra dinero real. Usa la tarjeta 4242 4242 4242 4242, "
                    "cualquier fecha futura y cualquier CVC.")
     st.caption(f"El pago lo gestiona Stripe; {NOMBRE_APP} no ve ni guarda los datos de tu tarjeta. "
                "Si acabas de pagar, espera unos segundos y pulsa «Comprobar».")
@@ -810,8 +806,8 @@ def _bloque_analisis(hoy):
     if proveedor == "gemini":
         st.caption("Análisis con la IA de Google (Gemini, nivel gratuito).")
     if demo:
-        st.info("🧪 **Modo demostración**: la IA no está activada, así que el análisis devuelve un "
-                "**resultado de ejemplo** (no analiza tus fotos de verdad). Todo lo demás funciona igual.")
+        st.info("Modo demostración: la IA no está activada, así que el análisis devuelve un resultado "
+                "de ejemplo y no analiza tus fotos de verdad. El resto funciona igual.")
     st.caption(f"Análisis este mes: {usados} de 20.")
     with st.form("form_analisis", clear_on_submit=True):
         c1, c2 = st.columns(2)
@@ -896,7 +892,7 @@ def _bloque_analisis(hoy):
                 for r in rutas:
                     archivos.borrar(r)
                 raise
-            aviso("🧪 Análisis de demostración guardado." if demo else "Análisis guardado.", logros=False)
+            aviso("Análisis de demostración guardado." if demo else "Análisis guardado.", logros=False)
             st.rerun()
 
     hist = consultas.historial_analisis(uid())
@@ -908,7 +904,7 @@ def _bloque_analisis(hoy):
         for r in hist.itertuples():
             etiqueta = f"{r.fecha:%d/%m/%Y}"
             if r.demo:
-                etiqueta += " · 🧪 Demostración (ejemplo)"
+                etiqueta += " · demostración (ejemplo)"
             elif pd.notna(r.grasa_estimada_pct):
                 etiqueta += f" · ~{r.grasa_estimada_pct:g} % grasa (estimado)"
             with st.expander(etiqueta):
@@ -936,7 +932,7 @@ def pagina_pro():
     sub = est["suscripcion"]
     if est["es_pro"]:
         fin = f" · renovación o fin: {sub['fecha_fin']:%d/%m/%Y}" if sub and sub.get("fecha_fin") else ""
-        st.success(f"⭐ Tienes {NOMBRE_APP} Pro activo{fin}.")
+        st.success(f"Tienes {NOMBRE_APP} Pro activo{fin}.")
         if portal := opcional("STRIPE_PORTAL_LINK"):
             st.link_button("Gestionar o cancelar mi suscripción",
                            f"{portal}?prefilled_email={quote(st.session_state.email or '')}")
@@ -959,22 +955,23 @@ def pagina_logros():
         return
     hechos = int(lg["conseguido_en"].notna().sum())
     st.progress(hechos / len(lg), f"{hechos} de {len(lg)} conseguidos")
+    lg = lg.assign(_hecho=lg["conseguido_en"].notna()).sort_values("_hecho", ascending=False, kind="stable")
     cols = st.columns(2)
     for i, r in enumerate(lg.itertuples()):
         with cols[i % 2].container(border=True):
-            conseguido = r.conseguido_en is not None
-            icono = r.icono or "🏅"
-            st.markdown(f"### {icono if conseguido else '🔒'} {r.nombre}")
+            conseguido = r.conseguido_en is not None and pd.notna(r.conseguido_en)
+            marca = ":material/check_circle:" if conseguido else ":material/radio_button_unchecked:"
+            st.markdown(f"{marca} **{r.nombre}**")
             if conseguido:
                 st.caption(f"{r.descripcion or ''} Conseguido el {_cuando(r.conseguido_en)}.")
             else:
-                st.caption(f"Cómo conseguirlo: {r.condicion or r.descripcion or 'lo asigna un administrador'}.")
+                st.caption(r.condicion or r.descripcion or "Lo asigna un administrador.")
 
 
 
 # --------------------------------------------------------------- social
 ZONA = ZoneInfo("Europe/Madrid")
-PAGINA_PRO = None  # se crea en main()
+PAG: dict = {}   # páginas del menú (se crean en main()); sirven para enlazar entre páginas
 
 
 def _cuando(ts) -> str:
@@ -984,7 +981,7 @@ def _cuando(ts) -> str:
 def _muro():
     pubs = consultas.feed(uid())
     if not len(pubs):
-        st.info("Aún no hay publicaciones. Publica algo o sigue a otras personas en la pestaña **Personas**.")
+        st.info("Aún no hay publicaciones. Publica algo o sigue a otras personas desde la pestaña Personas.")
         return
     for r in pubs.itertuples():
         with st.container(border=True):
@@ -997,13 +994,14 @@ def _muro():
             if pd.notna(r.id_sesion):
                 nombre = r.sesion_nombre or "Sesión"
                 detalle = f"{r.sesion_series} series" if r.sesion_series else "resumen"
-                with st.expander(f"💪 {nombre} · {r.sesion_fecha:%d/%m/%Y} · {detalle}"):
+                with st.expander(f"Sesión: {nombre} · {r.sesion_fecha:%d/%m/%Y} · {detalle}"):
                     st.dataframe(consultas.series_compartidas(uid(), int(r.id_sesion)), hide_index=True,
                                  width="stretch", column_config={"ejercicio": "Ejercicio", "numero_serie": "Nº",
                                                                  "repeticiones": "Reps", "kg": "Kg"})
             c1, c2 = st.columns([1, 3])
-            corazon = "❤️" if r.me_gusta else "🤍"
-            if c1.button(f"{corazon} {r.me_gustas}", key=f"mg_{r.id_publicacion}"):
+            icono = ":material/favorite:" if r.me_gusta else ":material/favorite_border:"
+            if c1.button(str(r.me_gustas), icon=icono, key=f"mg_{r.id_publicacion}",
+                         help="Quitar me gusta" if r.me_gusta else "Me gusta"):
                 consultas.me_gusta(uid(), int(r.id_publicacion), not r.me_gusta)
                 st.rerun()
             if r.mia and c2.checkbox("Borrar", key=f"pub_conf_{r.id_publicacion}"):
@@ -1082,19 +1080,19 @@ def pagina_quedadas():
     with t1:
         qs = consultas.quedadas(uid(), hoy)
         if not len(qs):
-            st.info("No hay quedadas próximas. ¡Organiza una en la pestaña **Organizar**!")
+            st.info("No hay quedadas próximas. Puedes organizar una en la pestaña Organizar.")
         for r in qs.itertuples():
             with st.container(border=True):
                 libres = int(r.plazas) - int(r.ocupadas)
-                st.markdown(f"**{r.fecha:%d/%m/%Y} · {r.hora:%H:%M}** — {r.gimnasio}")
+                st.markdown(f"**{r.fecha:%d/%m/%Y} · {r.hora:%H:%M}** · {r.gimnasio}")
                 detalles = [r.tipo_entreno or "Entreno", f"organiza {r.organizador}",
                             f"{r.ocupadas}/{r.plazas} plazas"]
                 st.caption(" · ".join(detalles))
                 if r.direccion:
                     if pd.notna(r.latitud) and pd.notna(r.longitud):
-                        st.markdown(f"📍 [{r.direccion}](https://www.google.com/maps?q={r.latitud},{r.longitud})")
+                        st.markdown(f"[{r.direccion}](https://www.google.com/maps?q={r.latitud},{r.longitud})")
                     else:
-                        st.caption(f"📍 {r.direccion}")
+                        st.caption(r.direccion)
                 with st.expander("¿Quién va?"):
                     st.write(", ".join(consultas.participantes(uid(), int(r.id_quedada))) or "Nadie todavía.")
                 voy = r.mi_estado in ("apuntado", "confirmado")
@@ -1121,7 +1119,7 @@ def pagina_quedadas():
     with t2:
         gyms = consultas.gimnasios(uid())
         if not len(gyms):
-            st.info("Aún no hay gimnasios dados de alta. Un administrador puede añadirlos en **Administración**.")
+            st.info("Aún no hay gimnasios dados de alta. Un administrador puede añadirlos en Administración.")
             return
         nombres = dict(zip(gyms["id_gimnasio"], gyms["nombre"]))
         with st.form("form_quedada", clear_on_submit=True):
@@ -1146,8 +1144,8 @@ def pagina_admin():
     gyms = consultas.gimnasios(uid())
     if len(gyms):
         st.dataframe(gyms.drop(columns=["id_gimnasio"]), hide_index=True, width="stretch")
-    opciones = {None: "➕ Nuevo gimnasio", **dict(zip(gyms["id_gimnasio"], gyms["nombre"]))} if len(gyms) \
-        else {None: "➕ Nuevo gimnasio"}
+    opciones = {None: "Nuevo gimnasio", **dict(zip(gyms["id_gimnasio"], gyms["nombre"]))} if len(gyms) \
+        else {None: "Nuevo gimnasio"}
     elegido = st.selectbox("Añadir o editar", list(opciones), format_func=opciones.get)
     g = gyms[gyms["id_gimnasio"] == elegido].iloc[0] if elegido is not None else None
     with st.form("form_gimnasio", clear_on_submit=elegido is None):
@@ -1216,14 +1214,70 @@ def pagina_perfil():
                     st.success("Contraseña cambiada.")
 
 
+# =============================================================== técnica de los ejercicios
+def _ficha_ejercicio(nombre: str) -> None:
+    f = tecnica.ficha(nombre)
+    if f is None:
+        st.write("Todavía no hay una ficha para este ejercicio.")
+        st.link_button("Buscar vídeos de este ejercicio", tecnica.enlace_video(nombre), icon=":material/play_circle:")
+        return
+    c1, c2 = st.columns([5, 6])
+    with c1:
+        st.markdown(figuras.como_img(figuras.ilustracion(f.patron), alt=f"Cómo se hace {nombre}"),
+                    unsafe_allow_html=True)
+        if nota := figuras.PATRONES[f.patron].nota:
+            st.caption(nota)
+        st.link_button("Ver vídeos", tecnica.enlace_video(nombre), icon=":material/play_circle:", width="stretch",
+                       help="Abre una búsqueda en YouTube con vídeos de técnica de este ejercicio.")
+    with c2:
+        st.caption(f.musculos)
+        st.markdown("\n".join(f"{i}. {p}" for i, p in enumerate(f.pasos, 1)))
+    st.markdown("**Errores frecuentes**\n" + "\n".join(f"- {e}" for e in f.errores))
+    st.markdown(f"**Si estás empezando:** {f.facil}")
+
+
+@st.dialog("Cómo se hace", width="large")
+def _dialogo_ejercicio(nombre: str) -> None:
+    st.subheader(nombre)
+    _ficha_ejercicio(nombre)
+
+
+def pagina_ejercicios():
+    st.title("Ejercicios")
+    elegido = st.session_state.get("guia_sel")
+    if elegido:
+        if st.button("Todos los ejercicios", icon=":material/arrow_back:"):
+            st.session_state.pop("guia_sel", None)
+            st.rerun()
+        st.subheader(elegido)
+        _ficha_ejercicio(elegido)
+        return
+    cat = consultas.catalogo_ejercicios(uid())
+    c1, c2 = st.columns([3, 2])
+    texto = c1.text_input("Buscar", placeholder="Buscar ejercicio", label_visibility="collapsed")
+    grupos = ["Todos"] + sorted(cat["grupo_muscular"].dropna().unique())
+    grupo = c2.selectbox("Grupo", grupos, label_visibility="collapsed")
+    lista = cat if grupo == "Todos" else cat[cat["grupo_muscular"] == grupo]
+    if texto.strip():
+        lista = lista[lista["nombre"].map(normalizar).str.contains(normalizar(texto), regex=False)]
+    if not len(lista):
+        st.caption("No hay ejercicios con ese nombre.")
+    cols = st.columns(3)
+    for i, r in enumerate(lista.itertuples()):
+        f = tecnica.ficha(r.nombre)
+        with cols[i % 3].container(border=True):
+            if f:
+                st.markdown(figuras.como_img(figuras.svg_estatico(figuras.PATRONES[f.patron], 0.55),
+                                             alt=r.nombre), unsafe_allow_html=True)
+            if st.button(r.nombre, key=f"guia_{r.id_ejercicio}", width="stretch", type="tertiary"):
+                st.session_state.guia_sel = r.nombre
+                st.rerun()
+
+
 # =============================================================== objetivo y plan de entrenamiento
 def _descanso(seg: int) -> str:
     m, s = divmod(int(seg), 60)
     return f"{m} min {s} s" if m and s else (f"{m} min" if m else f"{s} s")
-
-
-def _video(nombre: str) -> str:
-    return "https://www.youtube.com/results?search_query=" + quote(f"técnica {nombre} ejercicio")
 
 
 def _tabla_sesion(obj, sesion, semana: int, semanas: int) -> pd.DataFrame:
@@ -1232,16 +1286,24 @@ def _tabla_sesion(obj, sesion, semana: int, semanas: int) -> pd.DataFrame:
         e = p.ejercicio
         unidad = {"s": " s", "m": " m"}.get(e.unidad, "")
         filas.append({"Ejercicio": e.nombre, "Series": p.series, "Reps": p.reps_texto + unidad,
-                      "RIR": p.rir, "Descanso": _descanso(p.descanso_s), "Notas": e.nota, "Técnica": _video(e.nombre)})
+                      "RIR": p.rir, "Descanso": _descanso(p.descanso_s), "Notas": e.nota})
     return pd.DataFrame(filas)
 
 
 def _mostrar_sesion(obj, sesion, semana: int, semanas: int) -> None:
-    st.caption(f"**Enfoque:** {sesion.enfoque} · **Calentamiento:** {sesion.calentamiento}")
-    st.dataframe(_tabla_sesion(obj, sesion, semana, semanas), hide_index=True, width="stretch",
-                 column_config={"Técnica": st.column_config.LinkColumn("Técnica", display_text="Ver vídeo"),
-                                "Notas": st.column_config.TextColumn("Notas", width="large"),
-                                "RIR": st.column_config.NumberColumn("RIR", help="Repeticiones en reserva al acabar la serie")})
+    st.caption(f"{sesion.enfoque}. Calentamiento: {sesion.calentamiento}")
+    tabla = _tabla_sesion(obj, sesion, semana, semanas)
+    clave = f"tabla_{obj.codigo}_{sesion.letra}_{semana}_{st.session_state.get('sel_ver', 0)}"
+    ev = st.dataframe(tabla, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+                      key=clave, column_config={
+                          "Notas": st.column_config.TextColumn("Notas", width="large"),
+                          "RIR": st.column_config.NumberColumn("RIR", help="Repeticiones en reserva al acabar la serie")})
+    st.caption("Toca un ejercicio para ver cómo se hace.")
+    filas = ev.selection.rows if ev is not None else []
+    if filas:
+        # Cambiar la clave hace que en la siguiente recarga la tabla aparezca sin selección
+        st.session_state.sel_ver = st.session_state.get("sel_ver", 0) + 1
+        _dialogo_ejercicio(tabla.iloc[filas[0]]["Ejercicio"])
     if obj.codigo == "explosividad":
         st.caption(f"Contactos de pies en saltos: **{planes.contactos_pliometricos(obj, sesion, semana)}** "
                    "(máximo recomendado para principiantes: 80–100 por sesión).")
@@ -1264,27 +1326,27 @@ def _entrenos_a_programar(plan: dict, obj, desde, n_semanas: int) -> list[tuple]
             carga = kg.get(p.ejercicio.nombre) if p.ejercicio.unidad == "reps" and p.ejercicio.tipo != "pliometria" else None
             for _ in range(p.series):
                 series.append(SerieNueva(int(ids[p.ejercicio.nombre]), 1, p.reps_plan, carga, planes.rir_a_rpe(p.rir)))
-        titulo = f"{obj.icono} {obj.nombre} · Sesión {sesion.letra} (semana {semana})"
+        titulo = f"{obj.nombre} · Sesión {sesion.letra} (semana {semana})"
         out.append((fecha, titulo, numerar_series(series)))
     return out
 
 
 def _elegir_objetivo(hoy, plan_actual: dict | None = None) -> None:
-    st.markdown("#### 1. ¿Qué quieres entrenar?")
-    cols = st.columns(3)
-    for c, o in zip(cols, planes.OBJETIVOS.values()):
-        with c.container(border=True):
-            st.markdown(f"### {o.icono} {o.nombre}")
-            st.write(o.que_es)
-            st.caption(f"**Para:** {o.para_quien}")
-            for clave in ("Repeticiones y carga", "RIR", "Descanso", "Carga", "Volumen"):
-                for k, v in o.parametros:
-                    if k == clave:
-                        st.caption(f"**{k}:** {v}")
+    st.markdown("**¿Qué quieres mejorar?**")
+    nombres = {o.codigo: o.nombre for o in planes.OBJETIVOS.values()}
+    objetivo = st.segmented_control("Objetivo", list(nombres), format_func=nombres.get, default="hipertrofia",
+                                    key="obj_cambio" if plan_actual else "obj_nuevo",
+                                    label_visibility="collapsed") or "hipertrofia"
+    o = planes.OBJETIVOS[objetivo]
+    with st.container(border=True):
+        st.write(o.que_es)
+        st.caption(o.para_quien)
+        resumen = dict(o.parametros)
+        for k in ("Repeticiones y carga", "Carga", "RIR", "Descanso"):
+            if k in resumen:
+                st.caption(f"{k}: {resumen[k]}")
     with st.form("form_plan_nuevo"):
-        st.markdown("#### 2. Tu plan")
-        nombres = {o.codigo: f"{o.icono} {o.nombre}" for o in planes.OBJETIVOS.values()}
-        objetivo = st.radio("Objetivo", list(nombres), format_func=nombres.get, horizontal=True)
+        st.markdown(f"**Tu plan de {o.nombre.lower()}**")
         c1, c2 = st.columns(2)
         nivel = c1.selectbox("Tu nivel", ["principiante", "intermedio", "avanzado"], index=1,
                              help="Principiante: menos de 6 meses entrenando de forma constante.")
@@ -1377,9 +1439,9 @@ def _auto_tests(obj, hoy) -> dict:
 
 
 def _mostrar_recomendacion(r) -> None:
-    icono, titulo = planes.DECISIONES[r.decision]
+    titulo = planes.DECISIONES[r.decision][1]
     caja = {"mantener": st.success, "ajustar": st.warning, "descargar": st.info, "cambiar": st.error}[r.decision]
-    caja(f"### {icono} {titulo}\n" + "\n".join(f"- {m}" for m in r.motivos))
+    caja(f"**{titulo}**\n\n" + "\n".join(f"- {m}" for m in r.motivos))
     for preg, resp in r.respuestas:
         st.markdown(f"**{preg}** {resp}")
     st.markdown("**Qué hacer ahora:**\n" + "\n".join(f"{i}. {a}" for i, a in enumerate(r.acciones, 1)))
@@ -1387,7 +1449,7 @@ def _mostrar_recomendacion(r) -> None:
         st.dataframe(pd.DataFrame([{
             "Test": c.test.nombre, "Inicio": f"{c.inicial:g} {c.test.unidad}", "Ahora": f"{c.actual:g} {c.test.unidad}",
             "Cambio": f"{c.pct:+.1f} %", "Umbral": f"±{c.test.umbral_pct:g} %",
-            "Resultado": {"mejora": "📈 Mejora", "estable": "➖ Estable", "empeora": "📉 Empeora"}[c.estado]}
+            "Resultado": {"mejora": "Mejora", "estable": "Sin cambios", "empeora": "Empeora"}[c.estado]}
             for c in r.cambios]), hide_index=True, width="stretch")
         st.caption("Un cambio solo cuenta si supera el umbral, que es aproximadamente el error de medida del test.")
 
@@ -1419,8 +1481,8 @@ def _pestana_evaluacion(plan: dict, obj, semana: int, hoy) -> None:
         for t in obj.tests:
             if t.auto:
                 v = auto.get(t.codigo)
-                st.caption(f"🤖 **{t.nombre}:** " + (f"{v:g} kg" if v else "sin series válidas en las últimas 2 semanas")
-                           + f" — {t.protocolo}")
+                st.caption(f"{t.nombre}: " + (f"{v:g} kg" if v else "sin series válidas en las últimas 2 semanas")
+                           + " (calculado con tus series).")
         st.markdown("**Sensaciones** (1 = nada · 5 = mucho)")
         c1, c2 = st.columns(2)
         mejora = c1.select_slider("¿Notas que estás mejorando?", options=[1, 2, 3, 4, 5], value=3)
@@ -1466,7 +1528,7 @@ def _pestana_evaluacion(plan: dict, obj, semana: int, hoy) -> None:
 
 
 def _pestana_objetivo(plan: dict, obj, hoy) -> None:
-    st.markdown(f"### {obj.icono} {obj.nombre}")
+    st.subheader(obj.nombre)
     st.write(obj.que_es)
     st.markdown("##### Cómo se entrena")
     st.dataframe(pd.DataFrame(obj.parametros, columns=["Variable", "Recomendación"]), hide_index=True,
@@ -1482,9 +1544,9 @@ def _pestana_objetivo(plan: dict, obj, hoy) -> None:
     st.markdown("##### Si no progresas")
     st.markdown("\n".join(f"- {a}" for a in obj.ajustes))
     st.divider()
-    with st.expander("🔄 Cambiar de objetivo o empezar de nuevo"):
+    with st.expander("Cambiar de objetivo o empezar de nuevo"):
         _elegir_objetivo(hoy, plan)
-    with st.expander("⏹️ Terminar este plan"):
+    with st.expander("Terminar este plan"):
         with st.form("form_fin_plan"):
             motivo = st.text_input("¿Por qué lo terminas?", placeholder="Ej.: objetivo conseguido, lesión, cambio de deporte")
             if st.form_submit_button("Terminar plan"):
@@ -1517,13 +1579,12 @@ def _pestana_fundamentos(obj) -> None:
 
 
 def pagina_plan():
-    st.title("🎯 Objetivo y plan")
-    st.caption("Qué entrenas, cómo lo entrenas y cómo sabes si funciona.")
+    st.title("Objetivo y plan")
     hoy = date.today()
     plan = consultas.plan_activo(uid())
     if not plan:
-        st.info("Aún no sigues ningún plan. Elige un objetivo y te preparamos un plan semanal de 8 semanas "
-                "con sus sesiones, series, repeticiones, RIR y descansos, y una evaluación para saber si funciona.")
+        st.caption("Elige un objetivo y te preparamos 8 semanas de entrenamiento: sesiones, series, "
+                   "repeticiones, RIR y descansos, con una evaluación cada dos semanas.")
         _elegir_objetivo(hoy)
         ant = consultas.planes_anteriores(uid())
         if len(ant):
@@ -1538,7 +1599,7 @@ def pagina_plan():
     semana = planes.semana_del_plan(plan["fecha_inicio"], hoy, plan["semanas"])
     fase = planes.fase_de_semana(obj, semana, plan["semanas"])
     hechos, programados = consultas.adherencia_plan(uid(), plan["id_plan"], hoy)
-    st.subheader(f"{obj.icono} {obj.nombre}")
+    st.subheader(obj.nombre)
     c1, c2, c3 = st.columns(3)
     if hoy < plan["fecha_inicio"]:
         c1.metric("Empieza el", f"{plan['fecha_inicio']:%d/%m}")
@@ -1547,7 +1608,7 @@ def pagina_plan():
     c2.metric("Fase", fase.nombre)
     c3.metric("Entrenos hechos", f"{hechos} de {programados}" if programados else "—",
               help="Entrenos del plan marcados como hechos en el calendario hasta hoy.")
-    t1, t2, t3, t4 = st.tabs(["📋 Plan semanal", "📊 Evaluación", "🎯 Objetivo", "📚 Por qué así"])
+    t1, t2, t3, t4 = st.tabs(["Plan semanal", "Evaluación", "Objetivo", "Fundamentos"])
     with t1:
         _pestana_plan(plan, obj, semana, hoy)
     with t2:
@@ -1577,38 +1638,46 @@ def main():
             st.rerun()
 
     for msg in st.session_state.pop("avisos", []):
-        st.success(msg)
-    if st.session_state.pop("globos", False):
-        st.balloons()
+        st.toast(msg)
 
-    global PAGINA_PRO
-    PAGINA_PRO = st.Page(pagina_pro, title=f"{NOMBRE_APP} Pro", icon="⭐")
     if "es_admin" not in st.session_state:
         st.session_state.es_admin = consultas.es_admin(uid())
+    P = st.Page
+    PAG.update({
+        "inicio": P(pagina_inicio, title="Inicio", icon=":material/home:", default=True),
+        "plan": P(pagina_plan, title="Objetivo y plan", icon=":material/flag:"),
+        "entreno": P(pagina_entreno, title="Entreno", icon=":material/fitness_center:"),
+        "sesion": P(pagina_registrar, title="Sesión completa", icon=":material/edit_note:"),
+        "ejercicios": P(pagina_ejercicios, title="Ejercicios", icon=":material/menu_book:"),
+        "historial": P(pagina_historial, title="Historial", icon=":material/history:"),
+        "progreso": P(pagina_progreso, title="Progreso", icon=":material/trending_up:"),
+        "calendario": P(pagina_calendario, title="Calendario", icon=":material/calendar_month:"),
+        "logros": P(pagina_logros, title="Logros", icon=":material/military_tech:"),
+        "comunidad": P(pagina_comunidad, title="Comunidad", icon=":material/forum:"),
+        "quedadas": P(pagina_quedadas, title="Quedadas", icon=":material/group:"),
+        "salud": P(pagina_salud, title="Nutrición y cuerpo", icon=":material/restaurant:"),
+        "pro": P(pagina_pro, title=f"{NOMBRE_APP} Pro", icon=":material/workspace_premium:"),
+        "importar": P(pagina_importar, title="Importar CSV", icon=":material/upload_file:"),
+        "perfil": P(pagina_perfil, title="Mi perfil", icon=":material/person:"),
+    })
     paginas = {
-        "Agenda": [st.Page(pagina_inicio, title="Inicio", icon="🏠", default=True),
-                   st.Page(pagina_calendario, title="Calendario", icon="🗓️"),
-                   st.Page(pagina_logros, title="Logros", icon="🏅")],
-        "Entreno": [st.Page(pagina_plan, title="Objetivo y plan", icon="🎯"),
-                    st.Page(pagina_entreno, title="Entreno", icon="🏋️"),
-                    st.Page(pagina_registrar, title="Sesión completa", icon="➕"),
-                    st.Page(pagina_historial, title="Historial", icon="📅"),
-                    st.Page(pagina_progreso, title="Progreso", icon="📈"),
-                    st.Page(pagina_importar, title="Importar CSV", icon="📥")],
-        "Social": [st.Page(pagina_comunidad, title="Comunidad", icon="👥"),
-                   st.Page(pagina_quedadas, title="Quedadas", icon="🤝")],
-        "Salud": [st.Page(pagina_salud, title="Nutrición y cuerpo", icon="💙"), PAGINA_PRO],
-        "Cuenta": [st.Page(pagina_perfil, title="Mi perfil", icon="👤")],
+        "": [PAG["inicio"]],
+        "Entrenamiento": [PAG[k] for k in ("plan", "entreno", "sesion", "ejercicios", "historial", "progreso")],
+        "Agenda": [PAG["calendario"], PAG["logros"]],
+        "Comunidad": [PAG["comunidad"], PAG["quedadas"]],
+        "Salud": [PAG["salud"], PAG["pro"]],
+        "Cuenta": [PAG["perfil"], PAG["importar"]],
     }
     if st.session_state.es_admin:
-        paginas["Cuenta"].append(st.Page(pagina_admin, title="Administración", icon="⚙️"))
-    st.navigation(paginas).run()
+        paginas["Cuenta"].append(P(pagina_admin, title="Administración", icon=":material/settings:"))
+    # expanded=True: el menú muestra todos los apartados, sin «Ver más»
+    st.navigation(paginas, expanded=True).run()
 
 
 try:
     main()
 except ConfiguracionIncompleta as e:
-    st.error(f"⚙️ Configuración incompleta. {e}")
+    st.error(f"Configuración incompleta. {e}")
 except OperationalError:
     st.error("No se pudo conectar con la base de datos. Espera unos segundos y recarga la página. "
              "Si persiste, revisa DATABASE_URL en los secretos.")

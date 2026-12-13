@@ -1,29 +1,12 @@
 import sys
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from cima.reglas import calcular_plan, edad_en, errores_evaluacion, montana  # noqa: E402
+from cima.reglas import calcular_plan, edad_en, errores_evaluacion  # noqa: E402
 
 HOY = date(2026, 12, 7)
-
-
-def test_montana_altitud_niveles_y_campamento():
-    m = montana(4800, set(), HOY)                     # 4800 kg → 480 m
-    assert m.altitud == 480 and m.nivel == 1 and m.nombre_nivel == "Valle"
-    assert round(m.faltan) == 20 and round(m.progreso, 2) == 0.96
-    m = montana(12000, set(), HOY)                    # 1200 m → nivel 3
-    assert m.nivel == 3 and m.nombre_nivel == "Ladera"
-    assert montana(10 ** 7, set(), HOY).nombre_nivel == "Cima"   # no pasa del último nombre
-
-
-def test_racha_cuenta_hasta_hoy_o_ayer():
-    d = lambda n: HOY - timedelta(days=n)  # noqa: E731
-    assert montana(0, {d(0), d(1), d(2), d(4)}, HOY).racha == 3
-    assert montana(0, {d(1), d(2)}, HOY).racha == 2       # hoy aún no entrenó: no rompe la racha
-    assert montana(0, {d(2), d(3)}, HOY).racha == 0       # ayer no entrenó: racha rota
-    assert montana(None, set(), HOY).altitud == 0
 
 
 def test_plan_mifflin_st_jeor():

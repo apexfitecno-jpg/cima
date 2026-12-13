@@ -27,20 +27,20 @@ insert into serie (id_sesion, id_ejercicio, numero_serie, repeticiones, kg)
   from sesion s join (values ('D1',100),('D2',100),('D3',110)) v(n,kg) on v.n = s.nombre_objetivo;
 
 create temp table nuevos as select * from interno.comprobar_logros();
-select pg_temp.ok((select string_agg(nombre, ', ' order by nombre) from nuevos) = 'Constancia, Primer campamento, Primer paso, Superación',
-  'desbloquea Primer paso, Superación, Constancia y Primer campamento (' || (select string_agg(nombre, ', ') from nuevos) || ')');
+select pg_temp.ok((select string_agg(nombre, ', ' order by nombre) from nuevos) = '3 días seguidos, 5.000 kg movidos, Primer récord, Primera serie',
+  'desbloquea Primera serie, Primer récord, 3 días seguidos y 5.000 kg movidos (' || (select string_agg(nombre, ', ') from nuevos) || ')');
 select pg_temp.ok((select count(*) from interno.comprobar_logros()) = 0, 'volver a comprobar no repite logros');
 select pg_temp.ok((select count(*) from usuario_logro where id_usuario = '00000000-0000-0000-0000-0000000000a1') = 4, 'Ana tiene 4 logros');
 
--- Igualar la marca (100 → 100) no es superarla: Beto no consigue «Superación»
+-- Igualar la marca (100 → 100) no es superarla: Beto no consigue «Primer récord»
 select pg_temp.como('00000000-0000-0000-0000-0000000000b2');
 insert into sesion (id_usuario, fecha, nombre_objetivo) values ('00000000-0000-0000-0000-0000000000b2','2026-12-01','B1'),
                                                                ('00000000-0000-0000-0000-0000000000b2','2026-12-03','B2');
 insert into serie (id_sesion, id_ejercicio, numero_serie, repeticiones, kg)
   select s.id_sesion, (select id_ejercicio from ejercicio where nombre='Sentadilla'), 1, 5, 100 from sesion s
   where s.id_usuario = '00000000-0000-0000-0000-0000000000b2';
-select pg_temp.ok((select string_agg(nombre, ', ') from interno.comprobar_logros()) = 'Primer paso',
-  'Beto: solo Primer paso (igualar marca no cuenta; días no seguidos no son racha)');
+select pg_temp.ok((select string_agg(nombre, ', ') from interno.comprobar_logros()) = 'Primera serie',
+  'Beto: solo Primera serie (igualar marca no cuenta; días no seguidos no son racha)');
 
 -- Nadie puede darse un logro a mano ni ver la función interna de cálculo
 do $$ begin
@@ -55,7 +55,7 @@ exception when insufficient_privilege then raise notice 'OK  la función de cál
 -- Objetivo y evaluación
 insert into objetivo (id_usuario, descripcion) values ('00000000-0000-0000-0000-0000000000b2','Sentadilla 120');
 insert into evaluacion (id_usuario, peso_kg) values ('00000000-0000-0000-0000-0000000000b2', 80);
-select pg_temp.ok((select string_agg(nombre, ', ' order by nombre) from interno.comprobar_logros()) = 'Combustible, Rumbo fijado',
-  'Beto: Rumbo fijado y Combustible al crear objetivo y evaluación');
+select pg_temp.ok((select string_agg(nombre, ', ' order by nombre) from interno.comprobar_logros()) = 'Evaluación de salud, Primer objetivo',
+  'Beto: Primer objetivo y Evaluación de salud al crear objetivo y evaluación');
 reset role;
 \echo '=== PRUEBAS DE LOGROS SUPERADAS ==='

@@ -71,8 +71,8 @@ def numerar_series(series: list[SerieNueva]) -> list[SerieNueva]:
 
 
 # ------------------------------------------------------------------ calendario
-TIPOS_EVENTO = {"entreno": "🏋️ Entreno", "evento": "📌 Evento", "meta": "🎯 Meta"}
-ESTADOS_EVENTO = {"pendiente": "⏳ Pendiente", "hecho": "✅ Hecho", "cancelado": "❌ Cancelado"}
+TIPOS_EVENTO = {"entreno": "Entreno", "evento": "Evento", "meta": "Meta"}
+ESTADOS_EVENTO = {"pendiente": "Pendiente", "hecho": "Hecho", "cancelado": "Cancelado"}
 
 
 @dataclass
@@ -116,46 +116,15 @@ def estado_objetivo(o_fecha_limite: date | None, progreso: float | None, hoy: da
     """Texto corto para mostrar cómo va un objetivo."""
     hoy = hoy or date.today()
     if progreso is not None and progreso >= 100:
-        return "🏆 Conseguido"
+        return "Conseguido"
     if o_fecha_limite is None:
         return "Sin fecha límite"
     dias = (o_fecha_limite - hoy).days
     if dias < 0:
-        return f"⚠️ Venció hace {-dias} días"
+        return f"Venció hace {-dias} días"
     if dias == 0:
-        return "⏰ Vence hoy"
+        return "Vence hoy"
     return f"Quedan {dias} días"
-
-
-# ------------------------------------------------------------------ montaña (del prototipo)
-METROS_POR_KG = 0.1            # cada 10 kg movidos (reps × kg) suman 1 m de altitud
-METROS_CAMPAMENTO = 500
-NIVELES = ["Valle", "Bosque", "Ladera", "Cresta", "Cima"]
-
-
-@dataclass
-class Montana:
-    altitud: float
-    nivel: int
-    nombre_nivel: str
-    progreso: float            # 0-1 hacia el siguiente campamento
-    faltan: float              # metros para el siguiente campamento
-    racha: int                 # días seguidos entrenando (hasta hoy o ayer)
-
-
-def montana(volumen_total_kg: float, dias_entrenados: set[date], hoy: date | None = None) -> Montana:
-    from datetime import timedelta
-    hoy = hoy or date.today()
-    alt = max(0.0, float(volumen_total_kg or 0)) * METROS_POR_KG
-    nivel = int(alt // METROS_CAMPAMENTO) + 1
-    resto = alt % METROS_CAMPAMENTO
-    d = hoy if hoy in dias_entrenados else hoy - timedelta(days=1)
-    racha = 0
-    while d in dias_entrenados:
-        racha += 1
-        d -= timedelta(days=1)
-    return Montana(alt, nivel, NIVELES[min(nivel, len(NIVELES)) - 1], resto / METROS_CAMPAMENTO,
-                   METROS_CAMPAMENTO - resto, racha)
 
 
 # ------------------------------------------------------------------ nutrición (del prototipo)

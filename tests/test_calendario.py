@@ -15,9 +15,10 @@ HOY = date(2026, 12, 7)
 def test_cuadricula_diciembre_2026_empieza_lunes():
     desde, hasta = vc.limites_cuadricula(2026, 12)
     assert desde == date(2026, 11, 30) and hasta == date(2027, 1, 3)   # semanas completas L-D
-    html = vc.html_mes(2026, 12, {date(2026, 12, 7): ["💪", "<script>"]}, hoy=HOY)
+    html = vc.html_mes(2026, 12, {date(2026, 12, 7): ["sesion", "<script>"]}, hoy=HOY)
     assert html.count("<tr>") == 6 and 'class="hoy"' in html
     assert "<script>" not in html and "&lt;script&gt;" in html            # texto escapado
+    assert 'title="Entreno hecho"' in html                                 # punto de color con su texto
 
 
 def test_cambio_de_mes_cruza_anios():
@@ -36,10 +37,10 @@ def test_reglas_evento_y_objetivo():
 
 def test_estado_objetivo():
     assert estado_objetivo(None, None, HOY) == "Sin fecha límite"
-    assert estado_objetivo(date(2026, 12, 1), 50, HOY).startswith("⚠️")
-    assert estado_objetivo(HOY, None, HOY) == "⏰ Vence hoy"
+    assert estado_objetivo(date(2026, 12, 1), 50, HOY).startswith("Venció")
+    assert estado_objetivo(HOY, None, HOY) == "Vence hoy"
     assert estado_objetivo(date(2026, 12, 17), 10, HOY) == "Quedan 10 días"
-    assert estado_objetivo(date(2026, 12, 1), 100, HOY) == "🏆 Conseguido"
+    assert estado_objetivo(date(2026, 12, 1), 100, HOY) == "Conseguido"
 
 
 def test_tabla_vacios_son_none_y_decimales_numeros():

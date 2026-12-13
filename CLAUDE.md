@@ -11,6 +11,8 @@ Publicada en https://cima-entrenos.streamlit.app desde la rama `main` de este re
 - `src/cima/reglas.py` — reglas de negocio y cálculos (montaña, nutrición…).
 - `src/cima/planes.py` — objetivos (hipertrofia, resistencia, explosividad), planes semanales, fases,
   RIR, tests y reglas de la evaluación del plan, con sus fuentes científicas.
+- `src/cima/tecnica.py` (fichas de técnica de cada ejercicio) y `src/cima/figuras.py` (ilustraciones
+  animadas en SVG propio, una por patrón de movimiento).
 - `db/schema.sql` y `db/migrations/` — base de datos. **No cambies la base salvo que se pida**;
   si hace falta, crea una migración nueva y aplícala también en Supabase.
 

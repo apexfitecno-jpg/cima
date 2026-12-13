@@ -47,10 +47,10 @@ select pg_temp.ok((select string_agg(e.nombre || ':' || r.kg_max || '/' || r.vol
 select pg_temp.ok((select fecha = current_date - 150 and resumida_en is not null from sesion where nombre_objetivo = 'Antigua'),
   'la sesión antigua sigue existiendo (fecha y nombre) marcada como resumida');
 select pg_temp.ok((select sum(volumen_kg) from v_ejercicio_sesion where id_usuario = '00000000-0000-0000-0000-0000000000a1') = (select vol from antes),
-  'la altitud (kg movidos) no cambia al resumir');
+  'los kg movidos no cambian al resumir');
 select pg_temp.ok((select string_agg(l.codigo, ',' order by l.codigo) from usuario_logro ul join logro l using (id_logro)
                    where ul.id_usuario = '00000000-0000-0000-0000-0000000000a1') = (select logros from antes),
-  'al resumir se conceden antes los logros ya cumplidos (incluida «Superación»)');
+  'al resumir se conceden antes los logros ya cumplidos (incluido «Primer récord»)');
 select pg_temp.ok((select count(*) from evento_serie) = 0, 'series planificadas de eventos antiguos borradas');
 
 -- Récords: 105 kg reciente NO es récord (el máximo resumido fue 110)

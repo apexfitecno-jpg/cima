@@ -95,3 +95,13 @@
   RPE con la escala de Zourdos (RPE = 10 − RIR), así que los datos antiguos siguen valiendo.
 - Migración 011 aplicada en Supabase (solo añade). Lógica en `src/cima/planes.py`, pruebas en
   `tests/test_planes.py` y `tests/db/test_plan.sql`.
+
+## Técnica de ejercicios y limpieza visual (13/12/2026)
+- Página **Ejercicios** y ventana «Cómo se hace» (al tocar un ejercicio del plan o desde Entreno):
+  ilustración animada propia (`figuras.py`, sin imágenes de terceros), pasos, errores frecuentes,
+  versión fácil y búsqueda de vídeos en YouTube. Fichas de los 52 ejercicios en `tecnica.py`.
+- Menú lateral con todos los apartados visibles (`st.navigation(expanded=True)`) e iconos sobrios.
+- Fuera la «montaña/cima»: en Entreno, resumen de la semana frente a la anterior. Logros renombrados
+  (migración 012, solo textos; los códigos no cambian).
+- Interfaz más limpia: sin emojis ni globos, avisos como notificaciones breves, calendario con puntos
+  de color y leyenda, textos más directos.

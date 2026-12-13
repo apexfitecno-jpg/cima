@@ -175,7 +175,7 @@ _CAL_FUERZA = ("5 min de bici o remo suave + movilidad de cadera y hombro + 2–
 HIPERTROFIA = Objetivo(
     codigo="hipertrofia",
     nombre="Hipertrofia",
-    icono="💪",
+    icono="",
     que_es=("Aumentar el tamaño del músculo. El estímulo clave es la tensión mecánica: series exigentes, "
             "cerca del fallo, con suficiente volumen semanal por músculo."),
     para_quien="Quien quiere ganar masa muscular y mejorar su composición corporal.",
@@ -275,7 +275,7 @@ _CAL_RES = "5–8 min de cardio suave subiendo el ritmo + 1 vuelta del circuito 
 RESISTENCIA = Objetivo(
     codigo="resistencia",
     nombre="Resistencia muscular",
-    icono="🔋",
+    icono="",
     que_es=("Aguantar más repeticiones y más tiempo antes de fatigarse (fuerza-resistencia o resistencia "
             "muscular local). Se mejora con muchas repeticiones, cargas ligeras-moderadas y descansos cortos."),
     para_quien="Deportes de duración media, oposiciones y pruebas físicas (flexiones, plancha), salud general.",
@@ -360,7 +360,7 @@ _CAL_POT = ("8–10 min: trote suave, movilidad dinámica, skipping, 3 saltos su
 EXPLOSIVIDAD = Objetivo(
     codigo="explosividad",
     nombre="Explosividad (potencia)",
-    icono="⚡",
+    icono="",
     que_es=("Producir mucha fuerza en muy poco tiempo (potencia y tasa de desarrollo de la fuerza): saltar más, "
             "acelerar antes, lanzar más lejos. Necesita una base de fuerza y moverse a la máxima velocidad posible."),
     para_quien="Deportes con saltos, sprints, cambios de dirección o lanzamientos.",
@@ -550,10 +550,10 @@ def calendario_sesiones(dias_semana: list[int], fecha_inicio: date, desde: date,
 
 # --------------------------------------------------------------------------- evaluación
 DECISIONES = {
-    "mantener": ("✅", "Mantén el plan"),
-    "ajustar": ("🔧", "Ajusta el plan"),
-    "descargar": ("🛌", "Haz una semana de descarga"),
-    "cambiar": ("🔄", "Cambia de método"),
+    "mantener": ("", "Mantén el plan"),
+    "ajustar": ("", "Ajusta el plan"),
+    "descargar": ("", "Haz una semana de descarga"),
+    "cambiar": ("", "Cambia de método"),
 }
 
 
@@ -674,8 +674,8 @@ def recomendar(obj: Objetivo, evaluaciones: list[dict], adherencia: float | None
     if percibida is not None and percibida <= 2 and decision == "mantener" and progresa:
         motivos.append("Tus tests mejoran aunque no lo notes: fíate de los datos.")
 
-    icono, titulo = DECISIONES[decision]
-    r4 = f"{icono} {titulo}."
+    titulo = DECISIONES[decision][1]
+    r4 = f"{titulo}."
     respuestas = [("¿Estoy mejorando?", r1), ("¿Está funcionando el método?", r2),
                   ("¿Estoy cómodo con él?", r3), ("¿Debería cambiarlo?", r4)]
     return Recomendacion(decision, titulo, motivos, acciones, cambios, respuestas)

@@ -80,7 +80,7 @@ def analizar(frontal: bytes, lateral: bytes, contexto: str, api_key: str | None)
 # presenta como un análisis real de la persona.
 EJEMPLO_DEMO = {
     "grasa_estimada_pct": 18.0,
-    "comentario": ("🧪 DEMOSTRACIÓN: este es un resultado de ejemplo, no un análisis real de tus fotos. "
+    "comentario": ("DEMOSTRACIÓN: este es un resultado de ejemplo, no un análisis real de tus fotos. "
                    "Con la IA activada, aquí verías una estimación orientativa de tu porcentaje de grasa y "
                    "comentarios sobre postura, simetría y desarrollo muscular por zonas, con una o dos "
                    "sugerencias de entrenamiento. Por ejemplo: «Postura erguida y hombros nivelados; "

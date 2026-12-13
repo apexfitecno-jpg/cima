@@ -14,8 +14,9 @@
 | 10 | resumen_sesiones | `009_resumen_sesiones.sql` |
 | 11 | programar_resumen_diario | `010_programar_resumen.sql` (pg_cron, solo en Supabase) |
 | 12 | plan_entreno | `011_plan_entreno.sql` (objetivos, plan, evaluación y ejercicios de potencia) |
+| 13 | logros_sin_montana | `012_logros_sin_montana.sql` (solo textos del catálogo de logros) |
 
-`db/schema.sql` refleja siempre el estado final (la tarea de pg_cron se crea aparte con 010) (1 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 12) para crear una base nueva.
+`db/schema.sql` refleja siempre el estado final (la tarea de pg_cron se crea aparte con 010) (1 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 12 + 13) para crear una base nueva.
 Cada cambio futuro: nuevo archivo `NNN_descripcion.sql` aquí + actualizar `schema.sql`.
 
 Función de Supabase `stripe-webhook`: código en `supabase/functions/stripe-webhook/index.ts` (desplegada sin verificación JWT; la seguridad es la firma de Stripe).

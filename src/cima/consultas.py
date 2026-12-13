@@ -482,16 +482,6 @@ def mis_quedadas(uid, desde, hasta) -> pd.DataFrame:
 NOMBRE_SESION_RAPIDA = "Entreno de hoy"
 
 
-def datos_montana(uid) -> tuple[float, set]:
-    """Volumen total (reps × kg) y días entrenados, contando también las sesiones resumidas."""
-    with solo_lectura(uid) as c:
-        vol = c.execute(text("select coalesce(sum(volumen_kg), 0) from v_ejercicio_sesion where id_usuario = :u"),
-                        {"u": str(uid)}).scalar()
-        dias = set(c.execute(text("select distinct fecha from v_ejercicio_sesion where id_usuario = :u"),
-                             {"u": str(uid)}).scalars())
-        return float(vol or 0), dias
-
-
 def ultima_y_record(uid, id_ejercicio: int) -> dict:
     with solo_lectura(uid) as c:
         r = c.execute(text("""

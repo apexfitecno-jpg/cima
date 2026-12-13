@@ -16,12 +16,36 @@ ESTILO = """<style>
 .cal .n{font-weight:600}
 .cal .fuera{opacity:.25}
 .cal .hoy{outline:2px solid #e0484f;outline-offset:-2px;border-radius:4px}
-.cal .m{line-height:1.15;word-break:break-word}
+.cal .m{line-height:1;word-break:break-word}
+.cal .d,.ley .d{display:inline-block;width:.55rem;height:.55rem;border-radius:50%;margin:1px 2px 0 0}
+.ley{display:flex;flex-wrap:wrap;gap:.25rem .9rem;font-size:.78rem;opacity:.8;margin:.4rem 0 .2rem}
 </style>"""
+
+# Tipos de marca del calendario: color y texto de la leyenda
+MARCAS = {
+    "sesion": ("#14855A", "Entreno hecho"),
+    "entreno": ("#1F4FFF", "Entreno planificado"),
+    "evento": ("#C98A00", "Evento"),
+    "meta": ("#7A5AF8", "Meta u objetivo"),
+    "quedada": ("#C23B3B", "Quedada"),
+    "cancelado": ("#9AA3AE", "Cancelado"),
+}
+
+
+def _punto(codigo: str) -> str:
+    if codigo in MARCAS:
+        color, texto = MARCAS[codigo]
+        return f'<span class="d" style="background:{color}" title="{texto}"></span>'
+    return escape(codigo)
+
+
+def leyenda() -> str:
+    return ESTILO + '<div class="ley">' + "".join(
+        f'<span><span class="d" style="background:{c}"></span>{t}</span>' for c, t in MARCAS.values()) + "</div>"
 
 
 def html_mes(anio: int, mes: int, marcas: dict[date, list[str]], hoy: date | None = None) -> str:
-    """marcas: {día: ["🏋️", "📌", ...]} — iconos ya decididos fuera de aquí."""
+    """marcas: {día: ["sesion", "evento", ...]}: códigos de MARCAS (se dibujan como puntos de color)."""
     hoy = hoy or date.today()
     filas = []
     for semana in calendar.Calendar(firstweekday=0).monthdatescalendar(anio, mes):
@@ -32,7 +56,7 @@ def html_mes(anio: int, mes: int, marcas: dict[date, list[str]], hoy: date | Non
                 clases.append("fuera")
             if d == hoy:
                 clases.append("hoy")
-            iconos = "".join(escape(i) for i in marcas.get(d, []))
+            iconos = "".join(_punto(i) for i in marcas.get(d, []))
             celdas.append(f'<td class="{" ".join(clases)}"><div class="n">{d.day}</div>'
                           f'<div class="m">{iconos}</div></td>')
         filas.append("<tr>" + "".join(celdas) + "</tr>")
